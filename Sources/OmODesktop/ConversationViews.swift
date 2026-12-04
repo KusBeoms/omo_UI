@@ -67,6 +67,7 @@ struct ComposerView: View {
             }
             PromptEditor(text: $store.draft) { if canSend { send() } }
                 .accessibilityLabel(home ? "오늘 어떤 도움을 드릴까요?" : "답글")
+                .accessibilityHint(editorHint)
         }
     }
 
@@ -183,6 +184,14 @@ struct ComposerView: View {
         store.canSend
     }
 
+    /// Tells screen reader users why Return does or does not send right now.
+    private var editorHint: String {
+        if !store.connected { return "엔진이 연결되면 입력한 메시지를 보낼 수 있습니다." }
+        if store.busy { return "응답이 끝난 뒤 보낼 수 있습니다." }
+        if canSend { return "Return을 누르면 전송합니다. Shift+Return은 줄바꿈입니다." }
+        return "메시지를 입력하세요."
+    }
+
     private func submitButton(_ asset: String) -> some View {
         Button {
             if store.busy { Task { await store.stop() } }
@@ -276,7 +285,7 @@ struct TranscriptView: View {
                     HStack(spacing: 1) {
                         icon("8c56b", title: "답변 복사", width: 17) { copy(item.text) }
                         icon("7db27", title: "답변 공유", width: 17) { share(item.text) }
-                        FavoriteButton()
+                        FavoriteButton(on: store.favorites.contains(item.id)) { store.toggleFavorite(item.id) }
                     }
                     .foregroundStyle(Palette.secondary)
                 }
@@ -295,12 +304,12 @@ struct TranscriptView: View {
     }
 }
 
+/// The favorite flag lives in `Workspace`, so it survives the row scrolling out of a LazyVStack.
 private struct FavoriteButton: View {
-    @State private var favorite = false
+    let on: Bool
+    let toggle: () -> Void
     var body: some View {
-        icon("482c9", title: favorite ? "좋아요 취소" : "좋아요", width: 17, selected: favorite) {
-            favorite.toggle()
-        }
+        icon("482c9", title: on ? "좋아요 취소" : "좋아요", width: 17, selected: on, action: toggle)
     }
 }
 

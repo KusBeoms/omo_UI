@@ -32,6 +32,7 @@ struct ModelPicker: View {
     let openSettings: () -> Void
     @State var submenu: Submenu?
     @State private var filter = ""
+    @FocusState private var searchFocused: Bool
 
     /// The newest model of each family in the design's order, topped up with the others.
     private var featured: [OmoModel] {
@@ -210,9 +211,11 @@ struct ModelPicker: View {
             if searchable {
                 TextField("모델 또는 제공자 검색", text: $filter)
                     .textFieldStyle(.plain).korean(10)
+                    .focused($searchFocused)
                     .padding(.horizontal, 11.75)
                     .frame(height: 28)
                     .overlay(alignment: .bottom) { divider }
+                    .onAppear { searchFocused = true }
             }
             ScrollView {
                 LazyVStack(spacing: 0) {

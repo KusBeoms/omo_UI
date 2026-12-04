@@ -77,7 +77,10 @@ struct DesktopView: View {
         GeometryReader { layout in
             let sidebarWidth = sidebar ? max(min(226.5, layout.size.width * 0.30), navigationInset + 138) : 0
             HStack(spacing: 0) {
-                if sidebar { sidebarView.frame(width: sidebarWidth) }
+                if sidebar {
+                    sidebarView.frame(width: sidebarWidth)
+                        .transition(reduceMotion ? .identity : .move(edge: .leading))
+                }
                 VStack(spacing: 0) {
                     if store.active != nil { conversationBar }
                     HStack(spacing: 0) {
@@ -97,6 +100,11 @@ struct DesktopView: View {
             .overlay(alignment: .bottomTrailing) {
                 if showNotices, let warning = store.warning {
                     toast(warning)
+                        // Auto-dismiss; restarts whenever a new warning replaces this one.
+                        .task(id: warning) {
+                            try? await Task.sleep(for: .seconds(5))
+                            if !Task.isCancelled { store.warning = nil }
+                        }
                         .padding(12)
                         .padding(.bottom, store.active == nil ? 0 : 68)
                         .transition(.offset(y: 7).combined(with: .opacity))
@@ -129,6 +137,7 @@ struct DesktopView: View {
         .task { await store.start() }
         .onReceive(NotificationCenter.default.publisher(for: .showOmOSettings)) { _ in settings = .models }
         .onReceive(NotificationCenter.default.publisher(for: .showOmOSearch)) { _ in showSearch() }
+        .onReceive(NotificationCenter.default.publisher(for: .renameOmOConversation)) { _ in beginRename() }
         .alert("대화 이름 바꾸기", isPresented: $renaming) {
             TextField("대화 이름", text: $newTitle)
             Button("저장") { if let id = store.activeID { store.rename(id, to: newTitle) } }
@@ -284,10 +293,12 @@ struct DesktopView: View {
 
     private var navControls: some View {
         HStack(spacing: 0) {
-            icon("5198c", title: "사이드바", width: 24.5) { sidebar.toggle() }
-            icon(store.backStack.isEmpty ? "69635" : "ada18", title: "이전", width: 21.5) { store.goBack() }
+            icon("5198c", title: "사이드바", width: 24.5, shortcut: "⌘B") {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) { sidebar.toggle() }
+            }
+            icon(store.backStack.isEmpty ? "69635" : "ada18", title: "이전", width: 21.5, shortcut: "⌘[") { store.goBack() }
                 .disabled(store.backStack.isEmpty || !store.canNavigate)
-            icon("77eb2", title: "다음", width: 21.5) { store.goForward() }
+            icon("77eb2", title: "다음", width: 21.5, shortcut: "⌘]") { store.goForward() }
                 .disabled(store.forwardStack.isEmpty || !store.canNavigate)
         }
         .padding(.leading, navigationInset)
@@ -296,10 +307,7 @@ struct DesktopView: View {
     private var conversationBar: some View {
         HStack(spacing: 7) {
             if !sidebar { navControls.padding(.trailing, 7) }
-            Button {
-                newTitle = store.active?.title ?? ""
-                renaming = true
-            } label: {
+            Button { beginRename() } label: {
                 HStack(spacing: 3) {
                     Text(store.active?.title ?? "새 세션").korean().lineLimit(1)
                     Glyph("ddbc9")
@@ -308,6 +316,7 @@ struct DesktopView: View {
                 .frame(height: 25)
             }
             .buttonStyle(HoverButton())
+            .help("대화 이름 바꾸기 (⌘R)")
             Button { device.toggle() } label: {
                 Glyph("81ca9")
                     .overlay(alignment: .topTrailing) {
@@ -379,13 +388,13 @@ struct DesktopView: View {
                     Text("기본값").korean()
                     Spacer()
                     Text(store.connected ? "연결됨" : "연결 끊김").korean(9).foregroundStyle(Palette.secondary)
-                    icon("2ba44", title: "모델 연결 설정", width: 18) { settings = .models }
+                    icon("2ba44", title: "모델 연결 설정", width: 18, shortcut: "⌘,") { settings = .models }
                 }
                 HStack {
                     Glyph("4692c")
                     Text(store.directory.lastPathComponent).korean().lineLimit(1)
                     Spacer()
-                    icon("1bc8b", title: "프로젝트 또는 폴더", width: 18) { chooseFolder() }
+                    icon("1bc8b", title: "프로젝트 또는 폴더", width: 18, shortcut: "⌘O") { chooseFolder() }
                 }
                 if !store.branch.isEmpty {
                     HStack { Glyph("fa49b"); Text(store.branch).korean() }
@@ -530,6 +539,12 @@ struct DesktopView: View {
 
     private func chooseFolder() { store.pickFolder() }
 
+    private func beginRename() {
+        guard let active = store.active else { return }
+        newTitle = active.title
+        renaming = true
+    }
+
     private func showSearch() {
         query = ""
         search = true
@@ -547,13 +562,13 @@ struct DesktopView: View {
     }
 }
 
-func icon(_ asset: String, title: String, width: CGFloat = 24, selected: Bool = false, action: @escaping () -> Void) -> some View {
+func icon(_ asset: String, title: String, width: CGFloat = 24, selected: Bool = false, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         Glyph(asset).frame(width: width, height: 24)
     }
     .buttonStyle(HoverButton(selected: selected))
     .accessibilityLabel(title)
-    .help(title)
+    .help(shortcut.map { "\(title) (\($0))" } ?? title)
 }
 
 func copy(_ text: String) {

@@ -99,6 +99,9 @@ final class Workspace {
     var branch = ""
     var changes: [Change] = []
     var projectFiles: [URL] = []
+    /// Total entries in the working folder; `projectFiles` keeps only the first 150.
+    var projectFileTotal = 0
+    var favorites: Set<UUID> = []
     var selectedChange: Change?
     var diff = ""
     var binaryOverride: String
@@ -334,7 +337,9 @@ final class Workspace {
         } catch {
             busy = false
             stopping = false
-            if draft.isEmpty { draft = original; attachments = files }
+            // Restore the failed prompt, but keep anything the user typed or attached while it was in flight.
+            draft = draft.isEmpty ? original : original + "\n" + draft
+            attachments = files + attachments.filter { !files.contains($0) }
             warning = error.localizedDescription
         }
     }
@@ -378,6 +383,7 @@ final class Workspace {
         selectedChange = nil
         diff = ""
         projectFiles = []
+        projectFileTotal = 0
         directoryQuery = Task {
             let git = URL(fileURLWithPath: "/usr/bin/git")
             async let ref = try? runLocal(git, ["rev-parse", "--abbrev-ref", "HEAD"], directory: folder)
@@ -386,6 +392,7 @@ final class Workspace {
             let resolved = await (ref, status)
             guard !Task.isCancelled, folder == directory else { return }
             branch = resolved.0 ?? ""
+            projectFileTotal = files.count
             projectFiles = Array(files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.prefix(150))
             var skipOriginalPath = false
             changes = (resolved.1 ?? "").split(separator: "\0").compactMap { record in
@@ -396,6 +403,10 @@ final class Workspace {
                 return Change(status: status, path: String(record.dropFirst(3)))
             }
         }
+    }
+
+    func toggleFavorite(_ itemID: UUID) {
+        if favorites.contains(itemID) { favorites.remove(itemID) } else { favorites.insert(itemID) }
     }
 
     func showDiff(_ change: Change) {

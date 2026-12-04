@@ -37,8 +37,11 @@ struct OmODesktopApp: App {
                 Button("설정…") { NotificationCenter.default.post(name: .showOmOSettings, object: nil) }.keyboardShortcut(",")
             }
             CommandGroup(after: .toolbar) {
-                Button("사이드바 토글") { sidebar.toggle() }
+                Button("사이드바 토글") { withAnimation(.easeInOut(duration: 0.23)) { sidebar.toggle() } }
                     .keyboardShortcut("b")
+                Divider()
+                Button("원본 크기 복원") { zoomPercent = 100 }
+                    .keyboardShortcut("0", modifiers: .command)
                 Divider()
                 Button("UI 확대") { zoomPercent = min(zoomPercent + zoomStep, zoomRange.upperBound) }
                     .keyboardShortcut("=")
@@ -49,6 +52,7 @@ struct OmODesktopApp: App {
             }
             CommandMenu("대화") {
                 Button("검색…") { NotificationCenter.default.post(name: .showOmOSearch, object: nil) }.keyboardShortcut("k")
+                Button("대화 이름 바꾸기…") { NotificationCenter.default.post(name: .renameOmOConversation, object: nil) }.keyboardShortcut("r")
                 Button("이전") { workspace.goBack() }.keyboardShortcut("[")
                 Button("다음") { workspace.goForward() }.keyboardShortcut("]")
                 Button("응답 중지") { Task { await workspace.stop() } }.keyboardShortcut(".", modifiers: .command)
@@ -60,6 +64,7 @@ struct OmODesktopApp: App {
 extension Notification.Name {
     static let showOmOSettings = Notification.Name("showOmOSettings")
     static let showOmOSearch = Notification.Name("showOmOSearch")
+    static let renameOmOConversation = Notification.Name("renameOmOConversation")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

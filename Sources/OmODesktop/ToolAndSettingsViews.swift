@@ -81,6 +81,10 @@ struct ToolPane: View {
                 }
                 .buttonStyle(HoverButton())
                 Text(store.directory.path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                if store.projectFileTotal > store.projectFiles.count {
+                    Text("파일 \(store.projectFiles.count)개 표시 · 전체 \(store.projectFileTotal)개")
+                        .korean(9).foregroundStyle(Palette.secondary)
+                }
                 Rule()
                 ForEach(store.projectFiles.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }, id: \.self) { url in
                     Button {
@@ -89,6 +93,11 @@ struct ToolPane: View {
                         HStack { Glyph("571c7"); Text(url.lastPathComponent).korean(); Spacer() }
                     }
                     .buttonStyle(HoverButton())
+                    .contextMenu {
+                        Button("열기") { NSWorkspace.shared.open(url) }
+                        Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        Button("경로 복사") { copy(url.path) }
+                    }
                 }
             }
         }
@@ -111,8 +120,9 @@ struct ToolPane: View {
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(Palette.secondary)
                         .textSelection(.enabled)
-                    ForEach(store.activities.filter { $0.name == "bash" || $0.name == "terminal" }, id: \.id) { activity in
-                        Text("$ " + activity.input + "\n" + activity.output)
+                    // Keep the view light on long sessions: last 30 commands, last 100 output lines each.
+                    ForEach(store.activities.filter { $0.name == "bash" || $0.name == "terminal" }.suffix(30), id: \.id) { activity in
+                        Text("$ " + activity.input + "\n" + Self.tail(activity.output, lines: 100))
                             .font(.system(size: 10, design: .monospaced))
                             .textSelection(.enabled)
                     }
@@ -150,9 +160,24 @@ struct ToolPane: View {
                 Button("열기", action: loadAddress)
             }
             .controlSize(.small)
-            if let browserURL { WebPreview(url: browserURL).id(browserURL) }
+            if let browserURL {
+                HStack(spacing: 6) {
+                    Text(browserURL.host ?? browserURL.absoluteString).korean(9).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("링크 복사") { copy(browserURL.absoluteString) }
+                    Button("외부에서 열기") { NSWorkspace.shared.open(browserURL) }
+                }
+                .controlSize(.small)
+                WebPreview(url: browserURL).id(browserURL)
+            }
             if !browserError.isEmpty { Text(browserError).korean(10).foregroundStyle(Palette.secondary) }
         }
+    }
+
+    private static func tail(_ text: String, lines: Int) -> String {
+        let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard parts.count > lines else { return text }
+        return "… (\(parts.count - lines)줄 생략)\n" + parts.suffix(lines).joined(separator: "\n")
     }
 
     private func gitStatus() async {
@@ -301,7 +326,10 @@ struct SettingsView: View {
                 }
                 .korean(10)
                 if let path = try? EngineLocation.resolve(store.binaryOverride).path {
-                    Text(path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                    Text("확인됨 · " + path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled).help(path)
+                } else {
+                    Text("실행 파일을 찾을 수 없습니다. 경로를 입력하거나 찾기…로 선택한 뒤 연결을 누르세요.")
+                        .korean(9.5).foregroundStyle(.orange)
                 }
                 if let warning = store.warning { Text(warning).foregroundStyle(.orange).korean(10).textSelection(.enabled) }
                 if let issue = store.issue { Text(issue).foregroundStyle(.orange).korean(10).textSelection(.enabled) }
@@ -330,7 +358,7 @@ struct SettingsView: View {
         case .privacy:
             settingRow("대화 저장", value: "대화와 실행 기록은 이 Mac의 OmO Desktop 지원 폴더에 저장됩니다.")
         case .features:
-            settingRow("단축키", value: "Command + N 새 대화 · Command + K 검색 · Command + O 작업 폴더")
+            settingRow("단축키", value: "⌘N 새 대화 · ⌘K 검색 · ⌘O 프로젝트 폴더 · ⌘B 사이드바 · ⌘R 대화 이름 바꾸기 · ⌘, 설정 · ⌘= / ⌘- 화면 확대·축소 · ⌘0 원본 크기")
         case .plugins:
             VStack(alignment: .leading, spacing: 10) {
                 settingRow("OmO 플러그인", value: "로컬 omo 설정에서 관리합니다.")

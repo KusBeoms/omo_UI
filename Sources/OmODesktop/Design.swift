@@ -168,14 +168,19 @@ struct LoadingDots: View {
                                 (0.50667, -2), (0.66222, 0), (0.77778, -2), (0.92889, 0), (1, 0)]
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { clock in
-            let time = max(0, clock.date.timeIntervalSince(start)).truncatingRemainder(dividingBy: 2.25) / 2.25
-            HStack(spacing: 3) {
-                dot("99a45", time: time, opacity: firstOpacity, offset: firstOffset)
-                dot("d67d2", time: time, opacity: secondOpacity, offset: secondOffset)
+        // The text label is always shown, so the status is clear with or without motion.
+        HStack(spacing: 6) {
+            TimelineView(.animation(paused: reduceMotion)) { clock in
+                let time = max(0, clock.date.timeIntervalSince(start)).truncatingRemainder(dividingBy: 2.25) / 2.25
+                HStack(spacing: 3) {
+                    dot("99a45", time: time, opacity: firstOpacity, offset: firstOffset)
+                    dot("d67d2", time: time, opacity: secondOpacity, offset: secondOffset)
+                }
             }
+            .frame(height: 12)
+            Text("응답 생성 중").korean(10).foregroundStyle(Palette.secondary)
         }
-        .frame(height: 12)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("응답 생성 중")
     }
 
