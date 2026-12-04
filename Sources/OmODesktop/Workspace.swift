@@ -66,6 +66,12 @@ struct EngineDialog: Identifiable {
     let secret: Bool
 }
 
+struct ContextUsage: Equatable {
+    let tokens: Int
+    let window: Int
+    let percent: Double
+}
+
 struct Change: Identifiable {
     let status: String
     let path: String
@@ -95,6 +101,7 @@ final class Workspace {
     var issue: String?
     var diagnostics: [String] = []
     var version = ""
+    var contextUsage: ContextUsage?
     var dialogs: [EngineDialog] = []
     var branch = ""
     var changes: [Change] = []
@@ -467,6 +474,7 @@ final class Workspace {
     private func open(_ conversation: Conversation?, permission: String? = nil, loadHistory: Bool = true) async {
         close()
         opening = true
+        contextUsage = nil
         providerAnswered = nil
         defer { opening = false }
         dialogs = []
@@ -510,10 +518,25 @@ final class Workspace {
             }
             version = (try? await info) ?? "OmO Native"
             connected = true
+            await refreshContextUsage()
             if currentModel == nil { warning = "OmO에서 사용할 모델을 찾지 못했습니다. 모델 연결을 확인하세요." }
         } catch {
             close()
             warning = diagnostics.last ?? error.localizedDescription
+        }
+    }
+
+    func refreshContextUsage() async {
+        guard let pipe = rpc else { return }
+        let stats = try? await pipe.request("get_session_stats")
+        guard pipe === rpc else { return }
+        let usage = stats?["contextUsage"] as? JSONObject
+        if let tokens = (usage?["tokens"] as? NSNumber)?.intValue, tokens > 0,
+           let window = (usage?["contextWindow"] as? NSNumber)?.intValue, window > 0 {
+            let percent = (usage?["percent"] as? NSNumber)?.doubleValue ?? Double(tokens) / Double(window) * 100
+            contextUsage = ContextUsage(tokens: tokens, window: window, percent: percent)
+        } else {
+            contextUsage = nil
         }
     }
 
@@ -536,6 +559,7 @@ final class Workspace {
             dialogs = []
             streamingID = nil
             refreshDirectory()
+            Task { await refreshContextUsage() }
         case "model_changed":
             if let model = OmoModel(event["model"] as? JSONObject) {
                 if currentModel?.id != model.id { providerAnswered = nil }

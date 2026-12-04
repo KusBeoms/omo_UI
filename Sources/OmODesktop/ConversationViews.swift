@@ -26,7 +26,7 @@ struct ComposerView: View {
             if home {
                 VStack(spacing: 0) {
                     attachmentRow
-                    editor.frame(height: min(max(contentHeight, 29), 43))
+                    editor.frame(height: min(max(contentHeight, z(29)), z(43)))
                     Spacer(minLength: 0)
                     HStack {
                         attach("18c96")
@@ -34,25 +34,25 @@ struct ComposerView: View {
                         submitButton("562c9")
                     }
                 }
-                .padding(.top, 8.5)
-                .padding(.leading, 12)
-                .padding(.trailing, 10.5)
-                .padding(.bottom, 7.5)
-                .frame(height: store.attachments.isEmpty ? 81 : 105)
+                .padding(.top, z(8.5))
+                .padding(.leading, z(12))
+                .padding(.trailing, z(10.5))
+                .padding(.bottom, z(7.5))
+                .frame(height: store.attachments.isEmpty ? z(81) : z(105))
                 .background { composerBackground }
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: z(2)) {
                     attachmentRow
-                    HStack(spacing: 5) {
+                    HStack(spacing: z(5)) {
                         if store.mode == .code { attach("669f4") }
                         editor
-                            .frame(height: min(max(contentHeight, 17), 120))
-                            .padding(.vertical, 6)
+                            .frame(height: min(max(contentHeight, z(17)), z(120)))
+                            .padding(.vertical, z(6))
                         submitButton("62696")
                     }
                 }
-                .padding(.horizontal, 10)
-                .frame(minHeight: 35)
+                .padding(.horizontal, z(10))
+                .frame(minHeight: z(35))
                 .background { composerBackground }
             }
             rail
@@ -60,9 +60,9 @@ struct ComposerView: View {
     }
 
     private var composerBackground: some View {
-        RoundedRectangle(cornerRadius: 11.5)
+        RoundedRectangle(cornerRadius: z(11.5))
             .fill(Palette.raised)
-            .overlay { RoundedRectangle(cornerRadius: 11.5).strokeBorder(Palette.border, lineWidth: 0.6) }
+            .overlay { RoundedRectangle(cornerRadius: z(11.5)).strokeBorder(Palette.border, lineWidth: 0.6) }
     }
 
     private var placeholder: String {
@@ -77,7 +77,7 @@ struct ComposerView: View {
                     .korean(11)
                     .foregroundStyle(Palette.muted)
                     .allowsHitTesting(false)
-                    .padding(.top, 0.5)
+                    .padding(.top, z(0.5))
             }
             PromptEditor(text: $store.draft, onHeight: { contentHeight = $0 }) { if canSend { send() } }
                 .accessibilityLabel(placeholder)
@@ -97,27 +97,27 @@ struct ComposerView: View {
         Group {
             if !store.attachments.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: z(5)) {
                         ForEach(store.attachments, id: \.self) { file in
                             Button {
                                 store.attachments.removeAll { $0 == file }
                             } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: z(4)) {
                                     if let image = Self.thumbnail(file) {
                                         Image(nsImage: image)
                                             .resizable()
                                             .scaledToFill()
-                                            .frame(width: 18, height: 18)
-                                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                                            .frame(width: z(18), height: z(18))
+                                            .clipShape(RoundedRectangle(cornerRadius: z(3)))
                                     } else {
                                         Glyph("571c7")
                                     }
                                     Text(file.lastPathComponent).korean(9).lineLimit(1)
-                                    Image(systemName: "xmark").font(.system(size: 7))
+                                    Image(systemName: "xmark").font(.system(size: z(7)))
                                 }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(Palette.selected, in: RoundedRectangle(cornerRadius: 5))
+                                .padding(.horizontal, z(6))
+                                .padding(.vertical, z(3))
+                                .background(Palette.selected, in: RoundedRectangle(cornerRadius: z(5)))
                             }
                             .buttonStyle(.plain)
                             .help("첨부 제거: \(file.lastPathComponent)")
@@ -125,7 +125,7 @@ struct ComposerView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
-                .padding(.vertical, 3)
+                .padding(.vertical, z(3))
             }
         }
     }
@@ -136,57 +136,57 @@ struct ComposerView: View {
     }
 
     private var rail: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: z(3)) {
             if home {
                 Button(action: chooseFolder) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: z(5)) {
                         Text(store.hasChosenDirectory ? store.directory.lastPathComponent : "프로젝트 또는 폴더")
                             .korean(10.5).lineLimit(1)
                         Glyph("826b5")
                     }
-                    .padding(.horizontal, 6)
-                    .frame(height: 23)
+                    .padding(.horizontal, z(6))
+                    .frame(height: z(23))
                 }
                 .buttonStyle(HoverButton())
                 .opacity(store.canNavigate ? 1 : 0.45)
                 .help(store.canNavigate ? "프로젝트 또는 폴더 선택" : store.blockedReason)
-                Spacer(minLength: 4)
+                Spacer(minLength: z(4))
             } else {
                 if store.mode == .chat {
                     attach("669f4")
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([store.directory])
                     } label: {
-                        Glyph("fb9a8").frame(width: 24, height: 21)
+                        Glyph("fb9a8").frame(width: z(24), height: z(21))
                     }
                     .buttonStyle(HoverButton())
                     .help(store.directory.path)
                 }
-                Spacer(minLength: 2)
+                Spacer(minLength: z(2))
                 if store.mode == .chat { hintText }
-                Spacer(minLength: 2)
+                Spacer(minLength: z(2))
             }
             Button {
                 openMenu = pickModel ? nil : source
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: z(4)) {
                     Text(store.currentModel?.name ?? (store.opening ? "연결 중" : "모델 연결"))
-                        .font(.system(size: 11)).lineLimit(1)
+                        .font(.system(size: z(11))).lineLimit(1)
                     if let label = ModelPicker.levels.first(where: { $0.0 == store.effort })?.1, store.effort != "off" {
                         Text(label).korean(10).foregroundStyle(Palette.secondary)
                     }
                 }
-                .padding(.horizontal, 8.5)
-                .frame(height: 22)
-                .background(Color(hex: 0x282828).opacity(pickModel ? 1 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .padding(.horizontal, z(8.5))
+                .frame(height: z(22))
+                .background(Color(hex: 0x282828).opacity(pickModel ? 1 : 0), in: RoundedRectangle(cornerRadius: z(7)))
             }
             .buttonStyle(HoverButton())
             .help("모델과 생각 깊이 선택")
             .anchorPreference(key: ModelButtonAnchor.self, value: .bounds) { pickModel ? $0 : nil }
             permissionMenu
         }
-        .padding(.horizontal, 6)
-        .frame(height: home ? 29.5 : 27)
+        .padding(.horizontal, z(6))
+        .frame(height: home ? z(29.5) : z(27))
     }
 
     /// One line under the composer: what Return does, or why sending is not possible right now.
@@ -204,22 +204,19 @@ struct ComposerView: View {
     }
 
     private var permissionMenu: some View {
-        Menu {
-            ForEach(permissions, id: \.id) { preset in
-                Button {
+        Button {
+            popUpMenu(permissions.map { preset in
+                MenuEntry(title: "\(preset.name) · \(preset.detail)", checked: store.permission == preset.id) {
                     Task { await store.selectPermission(preset.id) }
-                } label: {
-                    let title = "\(preset.name) · \(preset.detail)"
-                    if store.permission == preset.id { Label(title, systemImage: "checkmark") }
-                    else { Text(title) }
                 }
-            }
+            })
         } label: {
             Text(permissions.first { $0.id == store.permission }?.name ?? "자동")
-                .korean(10).fontWeight(.regular).lineLimit(1)
+                .font(.system(size: z(11))).lineLimit(1)
+                .padding(.horizontal, z(8.5))
+                .frame(height: z(22))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .buttonStyle(HoverButton())
         .fixedSize()
         .disabled(!store.connected || store.busy)
         .help(store.busy ? "응답이 끝난 뒤 권한을 바꿀 수 있습니다" : "도구 실행 권한")
@@ -227,7 +224,7 @@ struct ComposerView: View {
 
     private func attach(_ asset: String) -> some View {
         icon(asset, title: "파일 첨부", width: 21) { store.pickAttachments() }
-            .padding(.leading, home ? -6 : 0)
+            .padding(.leading, home ? -z(6) : 0)
             .disabled(store.busy)
     }
 
@@ -242,13 +239,13 @@ struct ComposerView: View {
         } label: {
             Group {
                 if store.stopping { ProgressView().controlSize(.mini).scaleEffect(0.7) }
-                else if store.busy { RoundedRectangle(cornerRadius: 2).fill(Palette.primary).frame(width: 9.5, height: 9.5) }
+                else if store.busy { RoundedRectangle(cornerRadius: z(2)).fill(Palette.primary).frame(width: z(9.5), height: z(9.5)) }
                 else { Glyph(asset) }
             }
-            .frame(width: 19.5, height: 19.5)
+            .frame(width: z(19.5), height: z(19.5))
             .background {
                 if home || canSend {
-                    RoundedRectangle(cornerRadius: 5.5)
+                    RoundedRectangle(cornerRadius: z(5.5))
                         .fill(Palette.accent.opacity(canSend || store.busy ? 1 : 0.36))
                 }
             }
@@ -275,7 +272,7 @@ struct TranscriptView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: z(16)) {
                     ForEach(store.items) { item in
                         row(item).id(item.id)
                     }
@@ -283,13 +280,13 @@ struct TranscriptView: View {
                     if store.stopping {
                         Text("응답을 중지하는 중…").korean(10).foregroundStyle(Palette.secondary)
                     }
-                    Color.clear.frame(height: 1).id("latest")
+                    Color.clear.frame(height: z(1)).id("latest")
                         .onAppear { followsLatest = true }
                 }
-                .frame(maxWidth: 576, alignment: .leading)
-                .padding(.horizontal, 23)
-                .padding(.top, 19)
-                .padding(.bottom, 7)
+                .frame(maxWidth: z(576), alignment: .leading)
+                .padding(.horizontal, z(23))
+                .padding(.top, z(19))
+                .padding(.bottom, z(7))
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: store.activeID) { _, _ in followsLatest = true }
@@ -312,10 +309,10 @@ struct TranscriptView: View {
                         followsLatest = true
                         proxy.scrollTo("latest", anchor: .bottom)
                     } label: {
-                        Image(systemName: "arrow.down").padding(8).background(Palette.raised, in: Circle())
+                        Image(systemName: "arrow.down").padding(z(8)).background(Palette.raised, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .padding(10)
+                    .padding(z(10))
                     .help("최신 메시지로 이동")
                 }
             }
@@ -325,20 +322,20 @@ struct TranscriptView: View {
     @ViewBuilder private func row(_ item: TranscriptItem) -> some View {
         switch item.kind {
         case .user:
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: .trailing, spacing: z(3)) {
                 Text(item.text)
                     .korean(11)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 11)
-                    .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
-                HStack(spacing: 1) {
+                    .padding(.horizontal, z(10))
+                    .padding(.vertical, z(11))
+                    .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: z(12)))
+                HStack(spacing: z(1)) {
                     Button {
                         store.draft = item.text
                     } label: {
                         Image(systemName: "pencil")
-                            .font(.system(size: 10))
-                            .frame(width: 17, height: 17)
+                            .font(.system(size: z(10)))
+                            .frame(width: z(17), height: z(17))
                     }
                     .buttonStyle(HoverButton())
                     .disabled(store.busy || !store.draft.isEmpty)
@@ -348,12 +345,12 @@ struct TranscriptView: View {
                 .foregroundStyle(Palette.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.bottom, 7)
+            .padding(.bottom, z(7))
         case .assistant:
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: z(7)) {
                 MarkdownMessage(text: item.text)
                 if !store.busy || item.id != store.items.last?.id {
-                    HStack(spacing: 1) {
+                    HStack(spacing: z(1)) {
                         CopyButton(text: item.text, title: "답변 복사", width: 17)
                         icon("7db27", title: "답변 공유", width: 17) { share(item.text) }
                     }
@@ -393,13 +390,13 @@ struct CopyButton: View {
             Group {
                 if copied {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: z(10), weight: .semibold))
                         .foregroundStyle(Palette.primary)
                 } else {
                     Glyph("8c56b")
                 }
             }
-            .frame(width: width, height: 24)
+            .frame(width: z(width), height: z(24))
         }
         .buttonStyle(HoverButton())
         .accessibilityLabel(copied ? "복사됨" : title)
@@ -421,7 +418,7 @@ struct MarkdownMessage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: z(8)) {
             ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
@@ -431,25 +428,25 @@ struct MarkdownMessage: View {
     @ViewBuilder private func view(for block: Block) -> some View {
         switch block {
         case .paragraph(let body):
-            inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+            inline(body).korean(11).lineSpacing(z(4)).textSelection(.enabled)
         case .heading(let level, let body):
-            inline(body).korean(level == 1 ? 15 : level == 2 ? 13 : 12).padding(.top, 4).textSelection(.enabled)
+            inline(body).korean(level == 1 ? 15 : level == 2 ? 13 : 12).padding(.top, z(4)).textSelection(.enabled)
         case .bullet(let body):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: z(6)) {
                 Text("•").korean(11).foregroundStyle(Palette.secondary)
-                inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+                inline(body).korean(11).lineSpacing(z(4)).textSelection(.enabled)
             }
-            .padding(.leading, 4)
+            .padding(.leading, z(4))
         case .numbered(let number, let body):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: z(6)) {
                 Text("\(number).").korean(11).foregroundStyle(Palette.secondary).monospacedDigit()
-                inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+                inline(body).korean(11).lineSpacing(z(4)).textSelection(.enabled)
             }
-            .padding(.leading, 4)
+            .padding(.leading, z(4))
         case .quote(let body):
-            inline(body).korean(11).foregroundStyle(Palette.secondary).lineSpacing(4)
-                .padding(.leading, 9)
-                .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: 2) }
+            inline(body).korean(11).foregroundStyle(Palette.secondary).lineSpacing(z(4))
+                .padding(.leading, z(9))
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: z(2)) }
         case .table(let rows):
             table(rows)
         case .code(let language, let code):
@@ -476,27 +473,27 @@ struct MarkdownMessage: View {
                     }
                 }
             }
-            .padding(8)
+            .padding(z(8))
         }
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 7))
-        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: z(7)))
+        .overlay { RoundedRectangle(cornerRadius: z(7)).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
     }
 
     private func codeBlock(language: String, code: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: z(2)) {
             HStack {
                 Text(language.isEmpty ? "코드" : language).korean(9).foregroundStyle(Palette.secondary)
                 Spacer()
                 CopyButton(text: code, title: "코드 복사", width: 21)
             }
             ScrollView(.horizontal) {
-                Text(code).font(.system(size: 10.5, design: .monospaced)).textSelection(.enabled)
+                Text(code).font(.system(size: z(10.5), design: .monospaced)).textSelection(.enabled)
             }
         }
-        .padding(8)
+        .padding(z(8))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 7))
-        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: z(7)))
+        .overlay { RoundedRectangle(cornerRadius: z(7)).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
     }
 
     /// Splits the message into blocks. Fenced code is taken out first; the rest is read line by line.
@@ -615,47 +612,47 @@ struct ToolLog: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: z(6)) {
             Button { expanded.toggle() } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: z(6)) {
                     if activity.done {
                         Image(systemName: activity.failed ? "exclamationmark.triangle" : "checkmark.circle")
-                            .font(.system(size: 10))
+                            .font(.system(size: z(10)))
                     } else {
-                        ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 12, height: 12)
+                        ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: z(12), height: z(12))
                     }
                     Text(statusLine).korean(11)
                     Glyph(expanded ? "a902b" : "d687d")
                     Spacer()
                 }
                 .foregroundStyle(activity.failed ? .orange : Palette.secondary)
-                .frame(height: 23)
+                .frame(height: z(23))
             }
             .buttonStyle(HoverButton())
             .help("원래 도구 이름: \(activity.name)")
             if expanded {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: z(7)) {
                     if !activity.input.isEmpty {
                         Text(activity.input)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: z(10.5), design: .monospaced))
                             .foregroundStyle(Palette.primary)
                             .textSelection(.enabled)
                     }
                     if !activity.output.isEmpty {
                         ScrollView([.vertical, .horizontal]) {
                             Text(activity.output)
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(.system(size: z(10), design: .monospaced))
                                 .foregroundStyle(Palette.secondary)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(height: min(195, 18 + CGFloat(activity.output.split(separator: "\n").count * 12)))
+                        .frame(height: min(z(195), z(18) + z(CGFloat(activity.output.split(separator: "\n").count * 12))))
                     }
                 }
-                .padding(9)
+                .padding(z(9))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.panel, in: RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+                .background(Palette.panel, in: RoundedRectangle(cornerRadius: z(8)))
+                .overlay { RoundedRectangle(cornerRadius: z(8)).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
             }
         }
     }
@@ -666,7 +663,7 @@ struct DialogCard: View {
     let dialog: EngineDialog
     @State private var answer = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: z(7)) {
             Text(dialog.title).korean(12)
             if !dialog.message.isEmpty { Text(dialog.message).korean(10).textSelection(.enabled) }
             HStack {
@@ -680,7 +677,7 @@ struct DialogCard: View {
                     Button("취소") { Task { await store.answer(dialog) } }
                 } else {
                     if dialog.secret { SecureField(dialog.placeholder, text: $answer) }
-                    else if dialog.method == "editor" { TextEditor(text: $answer).frame(minHeight: 55) }
+                    else if dialog.method == "editor" { TextEditor(text: $answer).frame(minHeight: z(55)) }
                     else { TextField(dialog.placeholder, text: $answer) }
                     Button("확인") { Task { await store.answer(dialog, with: answer) } }.disabled(answer.isEmpty)
                     Button("취소") { Task { await store.answer(dialog) } }
@@ -689,10 +686,10 @@ struct DialogCard: View {
             .controlSize(.small)
             .korean(10)
         }
-        .padding(9)
+        .padding(z(9))
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { answer = dialog.prefill }
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border, lineWidth: 0.6).allowsHitTesting(false) }
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: z(9)))
+        .overlay { RoundedRectangle(cornerRadius: z(9)).strokeBorder(Palette.border, lineWidth: 0.6).allowsHitTesting(false) }
     }
 }

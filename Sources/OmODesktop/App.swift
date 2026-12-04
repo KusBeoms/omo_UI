@@ -11,17 +11,10 @@ struct OmODesktopApp: App {
     private let zoomRange = 80...140
     private let zoomStep = 10
 
-    private var zoom: CGFloat { CGFloat(zoomPercent) / 100 }
-
     var body: some Scene {
         Window("OmO", id: "main") {
-            GeometryReader { viewport in
-                DesktopView(store: workspace, zoom: zoom)
-                    .frame(width: viewport.size.width / zoom, height: viewport.size.height / zoom)
-                    .scaleEffect(zoom, anchor: .topLeading)
-                    .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
-                    .clipped()
-            }
+            DesktopView(store: workspace)
+                .onChange(of: zoomPercent, initial: true) { _, percent in UIScale.shared.value = CGFloat(percent) / 100 }
                 .frame(minWidth: 620, minHeight: 450)
                 .ignoresSafeArea()
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in workspace.close() }

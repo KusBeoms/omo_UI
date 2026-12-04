@@ -2,6 +2,15 @@ import AppKit
 import CoreText
 import SwiftUI
 
+/// UI zoom. Sizes are multiplied by it and drawn natively; scaling the finished view blurs text.
+@Observable final class UIScale {
+    static let shared = UIScale()
+    var value = CGFloat(UserDefaults.standard.object(forKey: "uiZoomPercent") as? Int ?? 100) / 100
+}
+
+/// A design-size length at the current zoom. Views that call it redraw when the zoom changes.
+func z(_ length: CGFloat) -> CGFloat { length * UIScale.shared.value }
+
 enum Palette {
     static let background = Color(hex: 0x191919)
     static let sidebar = Color(hex: 0x252525)
@@ -46,7 +55,7 @@ enum DesignAsset {
 
 extension View {
     func korean(_ size: CGFloat = 11) -> some View {
-        font(.custom(DesignAsset.fontName, fixedSize: size))
+        font(.custom(DesignAsset.fontName, fixedSize: z(size)))
     }
 }
 
@@ -57,7 +66,7 @@ struct Glyph: View {
         let image = DesignAsset.image(id)
         Image(nsImage: image)
             .resizable()
-            .frame(width: image.size.width / 2, height: image.size.height / 2)
+            .frame(width: z(image.size.width / 2), height: z(image.size.height / 2))
             .accessibilityHidden(true)
     }
 }
@@ -81,7 +90,7 @@ struct HoverButton: ButtonStyle {
             label
                 .contentShape(Rectangle())
                 .background {
-                    RoundedRectangle(cornerRadius: radius)
+                    RoundedRectangle(cornerRadius: z(radius))
                         .fill(selected ? Palette.selected : .white.opacity(enabled && (hovering || pressed) ? (pressed ? 0.12 : 0.07) : 0))
                 }
                 .onHover { hovering = $0 }
@@ -89,8 +98,33 @@ struct HoverButton: ButtonStyle {
     }
 }
 
+struct MenuEntry {
+    let title: String
+    var checked = false
+    let action: () -> Void
+}
+
+@MainActor func popUpMenu(_ entries: [MenuEntry]) {
+    let menu = NSMenu()
+    for entry in entries {
+        let item = NSMenuItem(title: entry.title, action: #selector(MenuTarget.run), keyEquivalent: "")
+        let target = MenuTarget(entry.action)
+        item.target = target
+        item.representedObject = target
+        item.state = entry.checked ? .on : .off
+        menu.addItem(item)
+    }
+    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+}
+
+private final class MenuTarget: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func run() { action() }
+}
+
 struct Rule: View {
-    var body: some View { Rectangle().fill(Palette.line).frame(height: 0.5) }
+    var body: some View { Rectangle().fill(Palette.line).frame(height: z(0.5)) }
 }
 
 struct PromptEditor: NSViewRepresentable {
@@ -98,6 +132,7 @@ struct PromptEditor: NSViewRepresentable {
     /// Reports the wrapped content height so the composer can grow with long lines.
     var onHeight: (CGFloat) -> Void = { _ in }
     var submit: () -> Void
+    var fontSize = z(11)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -112,7 +147,7 @@ struct PromptEditor: NSViewRepresentable {
         field.drawsBackground = false
         field.isRichText = false
         field.allowsUndo = true
-        field.font = NSFont(name: DesignAsset.fontName, size: 11) ?? .systemFont(ofSize: 11)
+        field.font = NSFont(name: DesignAsset.fontName, size: fontSize) ?? .systemFont(ofSize: fontSize)
         field.textColor = NSColor(srgbRed: 0.93, green: 0.93, blue: 0.93, alpha: 1)
         field.insertionPointColor = field.textColor ?? .white
         field.isAutomaticQuoteSubstitutionEnabled = false
@@ -140,6 +175,10 @@ struct PromptEditor: NSViewRepresentable {
             context.coordinator.report(field)
         }
         field.submit = submit
+        if field.font?.pointSize != fontSize {
+            field.font = NSFont(name: DesignAsset.fontName, size: fontSize) ?? .systemFont(ofSize: fontSize)
+            context.coordinator.report(field)
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -171,6 +210,15 @@ struct PromptEditor: NSViewRepresentable {
             } else { super.keyDown(with: event) }
         }
 
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if [36, 76].contains(event.keyCode), event.modifierFlags.contains(.command),
+               window?.firstResponder === self, !hasMarkedText() {
+                submit?()
+                return true
+            }
+            return super.performKeyEquivalent(with: event)
+        }
+
         // Width changes re-wrap the text, so the height must be re-measured.
         override func layout() {
             super.layout()
@@ -193,15 +241,15 @@ struct LoadingDots: View {
 
     var body: some View {
         // The text label is always shown, so the status is clear with or without motion.
-        HStack(spacing: 6) {
+        HStack(spacing: z(6)) {
             TimelineView(.animation(paused: reduceMotion)) { clock in
                 let time = max(0, clock.date.timeIntervalSince(start)).truncatingRemainder(dividingBy: 2.25) / 2.25
-                HStack(spacing: 3) {
+                HStack(spacing: z(3)) {
                     dot("99a45", time: time, opacity: firstOpacity, offset: firstOffset)
                     dot("d67d2", time: time, opacity: secondOpacity, offset: secondOffset)
                 }
             }
-            .frame(height: 12)
+            .frame(height: z(12))
             Text("응답 생성 중").korean(10).foregroundStyle(Palette.secondary)
         }
         .accessibilityElement(children: .ignore)
@@ -227,6 +275,7 @@ struct LoadingDots: View {
 
 struct AppWindow: NSViewRepresentable {
     @Binding var trafficLightTrailingEdge: CGFloat
+    let zoom: CGFloat
 
     func makeNSView(context: Context) -> WindowConfiguration {
         let view = WindowConfiguration()
@@ -236,10 +285,14 @@ struct AppWindow: NSViewRepresentable {
 
     func updateNSView(_ view: WindowConfiguration, context: Context) {
         view.onTrafficLightLayout = { trafficLightTrailingEdge = $0 }
+        view.barHeight = 34 * zoom
     }
 
     final class WindowConfiguration: NSView {
         var onTrafficLightLayout: ((CGFloat) -> Void)?
+        var barHeight: CGFloat = 34 {
+            didSet { if barHeight != oldValue { updateTrafficLights() } }
+        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             NotificationCenter.default.removeObserver(self)
@@ -254,7 +307,8 @@ struct AppWindow: NSViewRepresentable {
             window.isMovableByWindowBackground = true
 
             let notifications = NotificationCenter.default
-            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification,
+                         NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification] {
                 notifications.addObserver(self, selector: #selector(windowFullScreenDidChange), name: name, object: window)
             }
             updateTrafficLights()
@@ -277,11 +331,26 @@ struct AppWindow: NSViewRepresentable {
                 guard let self, let window, self.window === window else { return }
                 let trailingEdge: CGFloat
                 if !window.styleMask.contains(.fullScreen), let zoom = window.standardWindowButton(.zoomButton) {
+                    self.placeTrafficLights(in: window)
                     trailingEdge = zoom.convert(zoom.bounds, to: nil).maxX
                 } else {
                     trailingEdge = 0
                 }
                 self.onTrafficLightLayout?(trailingEdge)
+            }
+        }
+
+        private func placeTrafficLights(in window: NSWindow) {
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { window.standardWindowButton($0) }
+            // The title bar container must grow too, or the moved buttons stop receiving clicks.
+            guard let container = buttons.first?.superview?.superview else { return }
+            var frame = container.frame
+            frame.size.height = barHeight
+            frame.origin.y = window.frame.height - barHeight
+            container.frame = frame
+            for (index, button) in buttons.enumerated() {
+                button.setFrameOrigin(NSPoint(x: 13 + CGFloat(index) * 20, y: (barHeight - button.frame.height) / 2))
             }
         }
     }

@@ -28,6 +28,7 @@ OmODesktop/
 | New color or glyph | Design.swift | Add to `Palette` / reference an existing SVG stem |
 
 ## CONVENTIONS
+- UI zoom is drawn natively: wrap every design-size length in `z()` (padding, frame, spacing, radius, `.system` font size). `korean()`, `Glyph`, `icon(width:)` and `HoverButton(radius:)` already scale, so pass them unscaled values. Never zoom with `scaleEffect`; it blurs text.
 - `Workspace` is the only place that talks to `RPC`; views call `Workspace` methods.
 - `RPC` and `Workspace` are `@MainActor`; background reader threads (RPC.swift `read`) must hop to main with `DispatchQueue.main.async` before touching RPC state.
 - `JSONObject` is `[String: Any]`; decode with `as?` and default, do not force-cast.
