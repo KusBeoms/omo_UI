@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ComposerView: View {
     @Bindable var store: Workspace
@@ -7,17 +8,25 @@ struct ComposerView: View {
     let chooseFolder: () -> Void
     @Binding var openMenu: ModelMenuSource?
     var source = ModelMenuSource.main
+    @State private var contentHeight: CGFloat = 17
 
     private var pickModel: Bool { openMenu == source }
 
-    private let permissions = [("auto", "자동"), ("ask", "확인 후 실행"), ("read-only", "읽기 전용"), ("workspace", "작업 폴더"), ("accept-edits", "편집 허용"), ("full-access", "전체 접근")]
+    private let permissions: [(id: String, name: String, detail: String)] = [
+        ("auto", "자동", "도구를 확인 없이 실행합니다"),
+        ("ask", "확인 후 실행", "도구를 실행하기 전에 매번 묻습니다"),
+        ("read-only", "읽기 전용", "파일을 수정하지 않습니다"),
+        ("workspace", "작업 폴더", "작업 폴더 안에서만 실행합니다"),
+        ("accept-edits", "편집 허용", "파일 편집은 허용하고 나머지는 확인합니다"),
+        ("full-access", "전체 접근", "제한 없이 실행합니다. 주의하세요"),
+    ]
 
     var body: some View {
         VStack(spacing: 0) {
             if home {
                 VStack(spacing: 0) {
                     attachmentRow
-                    editor.frame(minHeight: 29, maxHeight: 43)
+                    editor.frame(height: min(max(contentHeight, 29), 43))
                     Spacer(minLength: 0)
                     HStack {
                         attach("18c96")
@@ -37,7 +46,7 @@ struct ComposerView: View {
                     HStack(spacing: 5) {
                         if store.mode == .code { attach("669f4") }
                         editor
-                            .frame(height: store.draft.contains("\n") ? 53 : 17)
+                            .frame(height: min(max(contentHeight, 17), 120))
                             .padding(.vertical, 6)
                         submitButton("62696")
                     }
@@ -56,19 +65,32 @@ struct ComposerView: View {
             .overlay { RoundedRectangle(cornerRadius: 11.5).strokeBorder(Palette.border, lineWidth: 0.6) }
     }
 
+    private var placeholder: String {
+        if !store.connected { return "엔진이 연결되면 입력할 수 있어요" }
+        return home ? "오늘 어떤 도움을 드릴까요?" : "메시지를 입력하세요"
+    }
+
     private var editor: some View {
         ZStack(alignment: .topLeading) {
             if store.draft.isEmpty {
-                Text(home ? "오늘 어떤 도움을 드릴까요?" : "답글")
+                Text(placeholder)
                     .korean(11)
                     .foregroundStyle(Palette.muted)
                     .allowsHitTesting(false)
                     .padding(.top, 0.5)
             }
-            PromptEditor(text: $store.draft) { if canSend { send() } }
-                .accessibilityLabel(home ? "오늘 어떤 도움을 드릴까요?" : "답글")
+            PromptEditor(text: $store.draft, onHeight: { contentHeight = $0 }) { if canSend { send() } }
+                .accessibilityLabel(placeholder)
                 .accessibilityHint(editorHint)
         }
+    }
+
+    /// Tells screen reader users why Return does or does not send right now.
+    private var editorHint: String {
+        if !store.connected { return "엔진이 연결되면 입력한 메시지를 보낼 수 있습니다." }
+        if store.busy { return "응답이 끝난 뒤 보낼 수 있습니다." }
+        if canSend { return "Return을 누르면 전송합니다. Shift+Return은 줄바꿈입니다." }
+        return "메시지를 입력하세요."
     }
 
     private var attachmentRow: some View {
@@ -81,7 +103,15 @@ struct ComposerView: View {
                                 store.attachments.removeAll { $0 == file }
                             } label: {
                                 HStack(spacing: 4) {
-                                    Glyph("571c7")
+                                    if let image = Self.thumbnail(file) {
+                                        Image(nsImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 18, height: 18)
+                                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                                    } else {
+                                        Glyph("571c7")
+                                    }
                                     Text(file.lastPathComponent).korean(9).lineLimit(1)
                                     Image(systemName: "xmark").font(.system(size: 7))
                                 }
@@ -90,7 +120,7 @@ struct ComposerView: View {
                                 .background(Palette.selected, in: RoundedRectangle(cornerRadius: 5))
                             }
                             .buttonStyle(.plain)
-                            .help("첨부 제거")
+                            .help("첨부 제거: \(file.lastPathComponent)")
                         }
                     }
                 }
@@ -98,6 +128,11 @@ struct ComposerView: View {
                 .padding(.vertical, 3)
             }
         }
+    }
+
+    private static func thumbnail(_ url: URL) -> NSImage? {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return nil }
+        return NSImage(contentsOf: url)
     }
 
     private var rail: some View {
@@ -113,7 +148,8 @@ struct ComposerView: View {
                     .frame(height: 23)
                 }
                 .buttonStyle(HoverButton())
-                .disabled(!store.canNavigate)
+                .opacity(store.canNavigate ? 1 : 0.45)
+                .help(store.canNavigate ? "프로젝트 또는 폴더 선택" : store.blockedReason)
                 Spacer(minLength: 4)
             } else {
                 if store.mode == .chat {
@@ -127,12 +163,7 @@ struct ComposerView: View {
                     .help(store.directory.path)
                 }
                 Spacer(minLength: 2)
-                if store.mode == .chat {
-                    Text("OmO의 답변과 실행 결과를 확인하세요.")
-                        .korean(9.5)
-                        .foregroundStyle(Palette.muted)
-                        .lineLimit(1)
-                }
+                if store.mode == .chat { hintText }
                 Spacer(minLength: 2)
             }
             Button {
@@ -150,28 +181,48 @@ struct ComposerView: View {
                 .background(Color(hex: 0x282828).opacity(pickModel ? 1 : 0), in: RoundedRectangle(cornerRadius: 7))
             }
             .buttonStyle(HoverButton())
+            .help("모델과 생각 깊이 선택")
             .anchorPreference(key: ModelButtonAnchor.self, value: .bounds) { pickModel ? $0 : nil }
-            Menu {
-                ForEach(permissions, id: \.0) { preset in
-                    Button {
-                        Task { await store.selectPermission(preset.0) }
-                    } label: {
-                        if store.permission == preset.0 { Label(preset.1, systemImage: "checkmark") }
-                        else { Text(preset.1) }
-                    }
-                }
-            } label: {
-                Text(permissions.first(where: { $0.0 == store.permission })?.1 ?? "자동")
-                    .korean(10).fontWeight(.regular).lineLimit(1)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(!store.connected || store.busy)
-            .help("도구 실행 권한")
+            permissionMenu
         }
         .padding(.horizontal, 6)
         .frame(height: home ? 29.5 : 27)
+    }
+
+    /// One line under the composer: what Return does, or why sending is not possible right now.
+    @ViewBuilder private var hintText: some View {
+        if store.busy && !store.draft.isEmpty {
+            Text("응답이 끝나면 Return으로 보낼 수 있어요")
+                .korean(9.5).foregroundStyle(Palette.secondary).lineLimit(1)
+        } else if store.busy {
+            Text("응답 중 · 멈추려면 ⌘.")
+                .korean(9.5).foregroundStyle(Palette.secondary).lineLimit(1)
+        } else {
+            Text("Return 전송 · Shift+Return 줄바꿈")
+                .korean(9.5).foregroundStyle(Palette.muted).lineLimit(1)
+        }
+    }
+
+    private var permissionMenu: some View {
+        Menu {
+            ForEach(permissions, id: \.id) { preset in
+                Button {
+                    Task { await store.selectPermission(preset.id) }
+                } label: {
+                    let title = "\(preset.name) · \(preset.detail)"
+                    if store.permission == preset.id { Label(title, systemImage: "checkmark") }
+                    else { Text(title) }
+                }
+            }
+        } label: {
+            Text(permissions.first { $0.id == store.permission }?.name ?? "자동")
+                .korean(10).fontWeight(.regular).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!store.connected || store.busy)
+        .help(store.busy ? "응답이 끝난 뒤 권한을 바꿀 수 있습니다" : "도구 실행 권한")
     }
 
     private func attach(_ asset: String) -> some View {
@@ -182,14 +233,6 @@ struct ComposerView: View {
 
     private var canSend: Bool {
         store.canSend
-    }
-
-    /// Tells screen reader users why Return does or does not send right now.
-    private var editorHint: String {
-        if !store.connected { return "엔진이 연결되면 입력한 메시지를 보낼 수 있습니다." }
-        if store.busy { return "응답이 끝난 뒤 보낼 수 있습니다." }
-        if canSend { return "Return을 누르면 전송합니다. Shift+Return은 줄바꿈입니다." }
-        return "메시지를 입력하세요."
     }
 
     private func submitButton(_ asset: String) -> some View {
@@ -213,7 +256,13 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .disabled(store.stopping || (!store.busy && !canSend))
         .accessibilityLabel(store.busy ? "응답 중지" : "전송")
-        .help(store.busy ? "응답 중지" : "전송")
+        .help(submitHelp)
+    }
+
+    private var submitHelp: String {
+        if store.busy { return "응답 중지 (⌘.)" }
+        if canSend { return "보내기 (Return)" }
+        return "메시지를 입력하면 보낼 수 있어요"
     }
 
     private func send() { Task { await store.send() } }
@@ -250,6 +299,12 @@ struct TranscriptView: View {
             .onChange(of: store.items.last?.text.count) { _, _ in
                 if followsLatest && store.busy { proxy.scrollTo("latest", anchor: .bottom) }
             }
+            .onChange(of: store.focusItemID) { _, id in
+                guard let id else { return }
+                followsLatest = false
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                store.focusItemID = nil
+            }
             .simultaneousGesture(DragGesture().onChanged { _ in followsLatest = false })
             .overlay(alignment: .bottomTrailing) {
                 if !followsLatest {
@@ -261,7 +316,7 @@ struct TranscriptView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(10)
-                    .help("최신 메시지")
+                    .help("최신 메시지로 이동")
                 }
             }
         }
@@ -270,22 +325,37 @@ struct TranscriptView: View {
     @ViewBuilder private func row(_ item: TranscriptItem) -> some View {
         switch item.kind {
         case .user:
-            Text(item.text)
-                .korean(11)
-                .textSelection(.enabled)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 11)
-                .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.bottom, 7)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(item.text)
+                    .korean(11)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 11)
+                    .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 1) {
+                    Button {
+                        store.draft = item.text
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 10))
+                            .frame(width: 17, height: 17)
+                    }
+                    .buttonStyle(HoverButton())
+                    .disabled(store.busy || !store.draft.isEmpty)
+                    .accessibilityLabel("수정해서 다시 보내기")
+                    .help(store.draft.isEmpty ? "입력창으로 불러와 고쳐 보내기" : "입력창을 비운 뒤 사용할 수 있습니다")
+                }
+                .foregroundStyle(Palette.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.bottom, 7)
         case .assistant:
             VStack(alignment: .leading, spacing: 7) {
                 MarkdownMessage(text: item.text)
                 if !store.busy || item.id != store.items.last?.id {
                     HStack(spacing: 1) {
-                        icon("8c56b", title: "답변 복사", width: 17) { copy(item.text) }
+                        CopyButton(text: item.text, title: "답변 복사", width: 17)
                         icon("7db27", title: "답변 공유", width: 17) { share(item.text) }
-                        FavoriteButton(on: store.favorites.contains(item.id)) { store.toggleFavorite(item.id) }
                     }
                     .foregroundStyle(Palette.secondary)
                 }
@@ -304,64 +374,257 @@ struct TranscriptView: View {
     }
 }
 
-/// The favorite flag lives in `Workspace`, so it survives the row scrolling out of a LazyVStack.
-private struct FavoriteButton: View {
-    let on: Bool
-    let toggle: () -> Void
+/// Copies text and briefly shows a checkmark so the user can see it worked.
+struct CopyButton: View {
+    let text: String
+    let title: String
+    var width: CGFloat = 21
+    @State private var copied = false
+
     var body: some View {
-        icon("482c9", title: on ? "좋아요 취소" : "좋아요", width: 17, selected: on, action: toggle)
+        Button {
+            copy(text)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
+            }
+        } label: {
+            Group {
+                if copied {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.primary)
+                } else {
+                    Glyph("8c56b")
+                }
+            }
+            .frame(width: width, height: 24)
+        }
+        .buttonStyle(HoverButton())
+        .accessibilityLabel(copied ? "복사됨" : title)
+        .help(copied ? "복사됨" : title)
     }
 }
 
 struct MarkdownMessage: View {
     let text: String
-    private var blocks: [String] { text.components(separatedBy: "```") }
+
+    enum Block {
+        case paragraph(String)
+        case heading(Int, String)
+        case bullet(String)
+        case numbered(Int, String)
+        case quote(String)
+        case table([[String]])
+        case code(String, String)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                if index.isMultiple(of: 2) {
-                    let body = block.trimmingCharacters(in: .newlines)
-                    if !body.isEmpty {
-                        Text((try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body))
-                            .korean(11)
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
-                    }
-                } else {
-                    let lines = block.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-                    let code = lines.count == 2 ? String(lines[1]).trimmingCharacters(in: .newlines) : block
-                    VStack(alignment: .leading, spacing: 2) {
-                        if lines.count == 2 {
-                            HStack {
-                                Text(lines[0].isEmpty ? "코드" : String(lines[0])).korean(9).foregroundStyle(Palette.secondary)
-                                Spacer()
-                                icon("8c56b", title: "코드 복사", width: 21) { copy(code) }
-                            }
-                        }
-                        ScrollView(.horizontal) {
-                            Text(code).font(.system(size: 10.5, design: .monospaced)).textSelection(.enabled)
-                        }
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.panel, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
-                }
+            ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
+                view(for: block)
             }
         }
+    }
+
+    @ViewBuilder private func view(for block: Block) -> some View {
+        switch block {
+        case .paragraph(let body):
+            inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+        case .heading(let level, let body):
+            inline(body).korean(level == 1 ? 15 : level == 2 ? 13 : 12).padding(.top, 4).textSelection(.enabled)
+        case .bullet(let body):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•").korean(11).foregroundStyle(Palette.secondary)
+                inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+            }
+            .padding(.leading, 4)
+        case .numbered(let number, let body):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(number).").korean(11).foregroundStyle(Palette.secondary).monospacedDigit()
+                inline(body).korean(11).lineSpacing(4).textSelection(.enabled)
+            }
+            .padding(.leading, 4)
+        case .quote(let body):
+            inline(body).korean(11).foregroundStyle(Palette.secondary).lineSpacing(4)
+                .padding(.leading, 9)
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: 2) }
+        case .table(let rows):
+            table(rows)
+        case .code(let language, let code):
+            codeBlock(language: language, code: code)
+        }
+    }
+
+    /// Inline emphasis, links and code spans. Line breaks are kept as written.
+    private func inline(_ body: String) -> Text {
+        Text((try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body))
+    }
+
+    private func table(_ rows: [[String]]) -> some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            inline(cell)
+                                .korean(10.5)
+                                .fontWeight(rowIndex == 0 ? .semibold : .regular)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .padding(8)
+        }
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+    }
+
+    private func codeBlock(language: String, code: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(language.isEmpty ? "코드" : language).korean(9).foregroundStyle(Palette.secondary)
+                Spacer()
+                CopyButton(text: code, title: "코드 복사", width: 21)
+            }
+            ScrollView(.horizontal) {
+                Text(code).font(.system(size: 10.5, design: .monospaced)).textSelection(.enabled)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+    }
+
+    /// Splits the message into blocks. Fenced code is taken out first; the rest is read line by line.
+    static func blocks(_ text: String) -> [Block] {
+        var result: [Block] = []
+        var paragraph: [String] = []
+
+        func flush() {
+            if !paragraph.isEmpty {
+                result.append(.paragraph(paragraph.joined(separator: "\n")))
+                paragraph = []
+            }
+        }
+
+        for (index, part) in text.components(separatedBy: "```").enumerated() {
+            guard index.isMultiple(of: 2) else {
+                let lines = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                let language = lines.count == 2 ? String(lines[0]).trimmingCharacters(in: .whitespaces) : ""
+                let code = (lines.count == 2 ? String(lines[1]) : part).trimmingCharacters(in: .newlines)
+                flush()
+                result.append(.code(language, code))
+                continue
+            }
+
+            let lines = part.components(separatedBy: "\n")
+            var i = 0
+            while i < lines.count {
+                let line = lines[i]
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                i += 1
+                if trimmed.isEmpty { flush(); continue }
+
+                if trimmed.hasPrefix("|") {
+                    flush()
+                    var rows: [[String]] = []
+                    var rowLine = trimmed
+                    while true {
+                        let cells = cells(of: rowLine)
+                        if !isSeparator(cells) { rows.append(cells) }
+                        guard i < lines.count else { break }
+                        let next = lines[i].trimmingCharacters(in: .whitespaces)
+                        guard next.hasPrefix("|") else { break }
+                        rowLine = next
+                        i += 1
+                    }
+                    result.append(.table(rows))
+                } else if let parsed = heading(trimmed) {
+                    flush()
+                    result.append(.heading(parsed.0, parsed.1))
+                } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
+                    flush()
+                    result.append(.bullet(String(trimmed.dropFirst(2))))
+                } else if let parsed = numbered(trimmed) {
+                    flush()
+                    result.append(.numbered(parsed.0, parsed.1))
+                } else if trimmed.hasPrefix(">") {
+                    flush()
+                    result.append(.quote(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)))
+                } else {
+                    paragraph.append(line)
+                }
+            }
+            flush()
+        }
+        return result
+    }
+
+    private static func heading(_ line: String) -> (Int, String)? {
+        let hashes = line.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
+        return (hashes, line.dropFirst(hashes).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func numbered(_ line: String) -> (Int, String)? {
+        let digits = line.prefix(while: \.isNumber)
+        guard !digits.isEmpty, let number = Int(digits) else { return nil }
+        let rest = line.dropFirst(digits.count)
+        guard rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
+        return (number, String(rest.dropFirst(2)))
+    }
+
+    private static func cells(of line: String) -> [String] {
+        line.trimmingCharacters(in: .whitespaces)
+            .split(separator: "|", omittingEmptySubsequences: false)
+            .dropFirst()
+            .dropLast()
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func isSeparator(_ cells: [String]) -> Bool {
+        !cells.isEmpty && cells.allSatisfy { !$0.isEmpty && $0.allSatisfy { "-:".contains($0) } }
     }
 }
 
 struct ToolLog: View {
     let activity: ToolActivity
     @State private var expanded = false
+
+    /// Plain-language name for common engine tools. Unknown tools keep their own name.
+    static func title(for name: String) -> String {
+        switch name {
+        case "bash", "terminal", "shell": "명령 실행"
+        case "read", "read_file": "파일 읽기"
+        case "write", "write_file": "파일 쓰기"
+        case "edit", "edit_file", "apply_patch": "파일 수정"
+        case "grep", "glob", "search": "검색"
+        case "web_fetch", "fetch", "web_search": "웹 조회"
+        default: name
+        }
+    }
+
+    private var statusLine: String {
+        let name = Self.title(for: activity.name)
+        if !activity.done { return "\(name) 중…" }
+        return activity.failed ? "\(name) 실패" : "\(name) 완료"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 6) {
-                    Text(activity.done ? (activity.failed ? "\(activity.name) 실패" : "\(activity.name) 사용함") : "\(activity.name) 실행 중")
-                        .korean(11)
+                    if activity.done {
+                        Image(systemName: activity.failed ? "exclamationmark.triangle" : "checkmark.circle")
+                            .font(.system(size: 10))
+                    } else {
+                        ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 12, height: 12)
+                    }
+                    Text(statusLine).korean(11)
                     Glyph(expanded ? "a902b" : "d687d")
                     Spacer()
                 }
@@ -369,6 +632,7 @@ struct ToolLog: View {
                 .frame(height: 23)
             }
             .buttonStyle(HoverButton())
+            .help("원래 도구 이름: \(activity.name)")
             if expanded {
                 VStack(alignment: .leading, spacing: 7) {
                     if !activity.input.isEmpty {

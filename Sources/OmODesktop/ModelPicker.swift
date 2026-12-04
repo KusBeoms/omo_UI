@@ -13,7 +13,7 @@ struct ModelButtonAnchor: PreferenceKey {
 
 /// Figma 39:5382 (메뉴), 39:5717 (노력), 39:5892 (더 많은 모델). Figma values are 2x.
 struct ModelPicker: View {
-    static let levels = [("off", "끄기"), ("minimal", "최소"), ("low", "낮음"), ("medium", "중간"), ("high", "높음"), ("xhigh", "엑스트라"), ("max", "최대")]
+    static let levels = [("off", "끄기"), ("minimal", "최소"), ("low", "낮음"), ("medium", "중간"), ("high", "높음"), ("xhigh", "아주 높음"), ("max", "최대")]
     private static let families = [("fable", "가장 어려운 과제를 위해"), ("opus", "복잡한 작업과 일상 업무를 위해"),
                                    ("sonnet", "간단한 작업에 가장 효율적"), ("haiku", "가장 빠른 답변")]
     private static let width: CGFloat = 327.5
@@ -109,7 +109,7 @@ struct ModelPicker: View {
                 .padding(.bottom, 1)
             }
             divider.padding(.top, 4.75)
-            parentRow("노력", detail: Self.levels.first { $0.0 == effort }?.1 ?? "", target: .effort, height: 28.5)
+            parentRow("생각 깊이", detail: Self.levels.first { $0.0 == effort }?.1 ?? "", target: .effort, height: 28.5)
             divider
             parentRow("더 많은 모델", detail: "", target: .more, height: 28)
             divider
@@ -162,7 +162,7 @@ struct ModelPicker: View {
 
     private var effortMenu: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("노력을 높이면 응답 시간이 길어질 수 있습니다.")
+            Text("생각 깊이를 높이면 더 깊이 검토하지만 응답이 느려질 수 있습니다.")
                 .korean(9).foregroundStyle(Palette.secondary)
                 .frame(height: 13)
                 .padding(.horizontal, 11.75)

@@ -106,7 +106,7 @@ struct ToolPane: View {
     private var terminal: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("터미널").korean()
+                Text("명령 출력").korean()
                 Spacer()
                 Button("git status") { Task { await gitStatus() } }.controlSize(.small)
                 icon("d8ce4", title: "터미널 닫기", width: 20, action: dismiss)
@@ -214,29 +214,29 @@ private struct WebPreview: NSViewRepresentable {
 
 struct SettingsView: View {
     @Bindable var store: Workspace
-    @Binding var notices: Bool
     let dismiss: () -> Void
     @State private var page: SettingsPage
     @State private var enginePath = ""
     @State private var filter = ""
+    @State private var confirmingDiscard = false
     @AppStorage("showOmOLog") private var showLog = false
     @AppStorage("sidebarVisible") private var sidebar = false
+    @AppStorage("uiZoomPercent") private var zoomPercent = 100
 
-    init(store: Workspace, initialPage: SettingsPage, notices: Binding<Bool>, dismiss: @escaping () -> Void) {
+    init(store: Workspace, initialPage: SettingsPage, dismiss: @escaping () -> Void) {
         self.store = store
-        self._notices = notices
         self.dismiss = dismiss
         self._page = State(initialValue: initialPage)
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.42).ignoresSafeArea().onTapGesture(perform: dismiss)
+            Color.black.opacity(0.42).ignoresSafeArea().onTapGesture(perform: requestDismiss)
             VStack(spacing: 0) {
                 HStack {
                     Text("설정").korean(11)
                     Spacer()
-                    icon("46775", title: "설정 닫기", width: 22, action: dismiss)
+                    icon("46775", title: "설정 닫기", width: 22, action: requestDismiss)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 34)
@@ -260,7 +260,22 @@ struct SettingsView: View {
             .padding(.horizontal, 22)
         }
         .onAppear { enginePath = store.binaryOverride }
-        .onExitCommand(perform: dismiss)
+        .onExitCommand(perform: requestDismiss)
+        .alert("저장하지 않은 엔진 경로가 있습니다", isPresented: $confirmingDiscard) {
+            Button("버리고 닫기", role: .destructive) { dismiss() }
+            Button("계속 편집", role: .cancel) {}
+        } message: {
+            Text("‘저장 및 연결’을 누르지 않은 실행 파일 경로는 저장되지 않습니다.")
+        }
+    }
+
+    /// Closing with an unsaved engine path asks first, instead of dropping the edit.
+    private func requestDismiss() {
+        if enginePath.trimmingCharacters(in: .whitespacesAndNewlines) != store.binaryOverride {
+            confirmingDiscard = true
+        } else {
+            dismiss()
+        }
     }
 
     private var navigation: some View {
@@ -309,7 +324,8 @@ struct SettingsView: View {
                     Text("모델 연결").korean(11).bold()
                     Text("로컬").korean(9).foregroundStyle(Palette.secondary)
                 }
-                Text("OmO에서 사용할 모델과 로컬 실행 환경을 확인합니다.").korean(10.5)
+                Text("모델과 인증은 설치된 omo 설정을 사용합니다. omo에서 모델 제공자 인증을 마친 뒤 아래 ‘저장 및 연결’을 누르세요.")
+                    .korean(10.5).foregroundStyle(Palette.secondary)
                 Rule().padding(.top, 25)
                 settingRow("기본 모델", value: store.currentModel.map { "\($0.provider) · \($0.name)" } ?? "사용 가능한 모델 없음",
                            state: modelStatus)
@@ -321,7 +337,7 @@ struct SettingsView: View {
                 HStack {
                     TextField("자동 검색", text: $enginePath).textFieldStyle(.roundedBorder)
                     Button("찾기…", action: pickExecutable)
-                    Button("연결") { Task { await store.saveExecutable(enginePath) } }
+                    Button("저장 및 연결") { Task { await store.saveExecutable(enginePath) } }
                         .disabled(!store.canNavigate)
                 }
                 .korean(10)
@@ -350,11 +366,28 @@ struct SettingsView: View {
                 Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([store.directory]) }
             }
         case .account:
-            settingRow("로컬 계정", value: NSFullUserName())
+            VStack(alignment: .leading, spacing: 11) {
+                settingRow("이 Mac 사용자", value: NSFullUserName().isEmpty ? NSUserName() : NSFullUserName())
+                Text("이 앱은 별도 계정으로 로그인하지 않습니다. 모델 제공자 인증은 omo 설정에서 관리합니다.")
+                    .korean(10).foregroundStyle(Palette.secondary)
+            }
         case .appearance:
-            Toggle("사이드바 표시", isOn: $sidebar).korean()
+            VStack(alignment: .leading, spacing: 13) {
+                Toggle("사이드바 표시", isOn: $sidebar).korean()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("화면 배율").korean(11)
+                    Text("⌘= / ⌘- 로도 바꿀 수 있고, 80%부터 140%까지 설정됩니다.").korean(10).foregroundStyle(Palette.secondary)
+                    HStack(spacing: 8) {
+                        Button("−") { zoomPercent = max(zoomPercent - 10, 80) }.disabled(zoomPercent <= 80)
+                        Text("\(zoomPercent)%").korean(10).frame(width: 46)
+                        Button("+") { zoomPercent = min(zoomPercent + 10, 140) }.disabled(zoomPercent >= 140)
+                        Button("원래 크기") { zoomPercent = 100 }.disabled(zoomPercent == 100)
+                    }
+                    .korean(10)
+                }
+            }
         case .notifications:
-            Toggle("엔진 알림 표시", isOn: $notices).korean()
+            settingRow("오류 알림", value: "엔진 오류와 전송 실패는 항상 표시합니다. 배너는 5초 뒤 사라지며, 마우스를 올려 두면 계속 보입니다.")
         case .privacy:
             settingRow("대화 저장", value: "대화와 실행 기록은 이 Mac의 OmO Desktop 지원 폴더에 저장됩니다.")
         case .features:

@@ -95,6 +95,8 @@ struct Rule: View {
 
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
+    /// Reports the wrapped content height so the composer can grow with long lines.
+    var onHeight: (CGFloat) -> Void = { _ in }
     var submit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -123,6 +125,9 @@ struct PromptEditor: NSViewRepresentable {
         field.isHorizontallyResizable = false
         field.autoresizingMask = [.width]
         field.setAccessibilityLabel("메시지 입력")
+        field.onLayout = { [weak field, weak coordinator = context.coordinator] in
+            if let field { coordinator?.report(field) }
+        }
         scroll.documentView = field
         return scroll
     }
@@ -130,7 +135,10 @@ struct PromptEditor: NSViewRepresentable {
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let field = view.documentView as? InputView else { return }
-        if field.string != text, !field.hasMarkedText() { field.string = text }
+        if field.string != text, !field.hasMarkedText() {
+            field.string = text
+            context.coordinator.report(field)
+        }
         field.submit = submit
     }
 
@@ -141,16 +149,32 @@ struct PromptEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextView else { return }
             parent.text = field.string
+            report(field)
+        }
+
+        func report(_ field: NSTextView) {
+            guard let layout = field.layoutManager, let container = field.textContainer else { return }
+            layout.ensureLayout(for: container)
+            let height = layout.usedRect(for: container).height + field.textContainerInset.height * 2
+            let callback = parent.onHeight
+            DispatchQueue.main.async { callback(height) }
         }
     }
 
     final class InputView: NSTextView {
         var submit: (() -> Void)?
+        var onLayout: (() -> Void)?
 
         override func keyDown(with event: NSEvent) {
             if [36, 76].contains(event.keyCode), !event.modifierFlags.contains(.shift), !hasMarkedText() {
                 submit?()
             } else { super.keyDown(with: event) }
+        }
+
+        // Width changes re-wrap the text, so the height must be re-measured.
+        override func layout() {
+            super.layout()
+            onLayout?()
         }
     }
 }

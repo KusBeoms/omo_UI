@@ -101,7 +101,8 @@ final class Workspace {
     var projectFiles: [URL] = []
     /// Total entries in the working folder; `projectFiles` keeps only the first 150.
     var projectFileTotal = 0
-    var favorites: Set<UUID> = []
+    /// Transcript item the view should scroll to; set by search, cleared by the transcript.
+    var focusItemID: UUID?
     var selectedChange: Change?
     var diff = ""
     var binaryOverride: String
@@ -173,7 +174,7 @@ final class Workspace {
     }
 
     func newConversation(_ newMode: WorkspaceMode? = nil) {
-        guard canNavigate else { return }
+        guard canNavigate else { explainBlock(); return }
         if let newMode { mode = newMode }
         if activeID == nil {
             draft = ""
@@ -184,7 +185,7 @@ final class Workspace {
     }
 
     func pickFolder() {
-        guard canNavigate else { return }
+        guard canNavigate else { explainBlock(); return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -196,7 +197,8 @@ final class Workspace {
     }
 
     func setDirectory(_ url: URL) {
-        guard canNavigate, Self.isDirectory(url) else { return }
+        guard canNavigate else { explainBlock(); return }
+        guard Self.isDirectory(url) else { return }
         let hadConversation = activeID != nil
         if hadConversation { backStack.append(activeID); forwardStack = [] }
         activeID = nil
@@ -220,20 +222,23 @@ final class Workspace {
     }
 
     func navigate(_ id: UUID?) {
-        guard canNavigate, activeID != id else { return }
+        guard canNavigate else { explainBlock(); return }
+        guard activeID != id else { return }
         backStack.append(activeID)
         forwardStack = []
         activate(id)
     }
 
     func goBack() {
-        guard canNavigate, !backStack.isEmpty else { return }
+        guard canNavigate else { explainBlock(); return }
+        guard !backStack.isEmpty else { return }
         forwardStack.append(activeID)
         activate(backStack.removeLast())
     }
 
     func goForward() {
-        guard canNavigate, !forwardStack.isEmpty else { return }
+        guard canNavigate else { explainBlock(); return }
+        guard !forwardStack.isEmpty else { return }
         backStack.append(activeID)
         activate(forwardStack.removeLast())
     }
@@ -405,8 +410,29 @@ final class Workspace {
         }
     }
 
-    func toggleFavorite(_ itemID: UUID) {
-        if favorites.contains(itemID) { favorites.remove(itemID) } else { favorites.insert(itemID) }
+    /// Why navigation is blocked right now; empty when it is allowed.
+    var blockedReason: String {
+        if stopping { return "응답을 중지하는 중입니다. 잠시 기다려 주세요." }
+        if busy { return "응답이 끝나면 이동할 수 있습니다. 지금 멈추려면 ⌘.을 누르세요." }
+        if opening || sending { return "OmO 엔진과 연결하는 중입니다. 잠시 기다려 주세요." }
+        return ""
+    }
+
+    /// Shows the reason a navigation action was refused, instead of ignoring the click silently.
+    func explainBlock() {
+        guard !canNavigate else { return }
+        warning = blockedReason
+    }
+
+    func deleteConversation(_ id: UUID) {
+        guard canNavigate else { explainBlock(); return }
+        guard conversations.contains(where: { $0.id == id }) else { return }
+        if activeID == id { activate(nil) }
+        backStack.removeAll { $0 == id }
+        forwardStack.removeAll { $0 == id }
+        conversations.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: storage.appending(path: "Sessions/\(id.uuidString).jsonl"))
+        saveIndex()
     }
 
     func showDiff(_ change: Change) {
