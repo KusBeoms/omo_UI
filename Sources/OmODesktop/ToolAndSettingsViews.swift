@@ -1,0 +1,376 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+struct ToolPane: View {
+    @Bindable var store: Workspace
+    let panel: DesktopPanel
+    let dismiss: () -> Void
+    @Binding var modelMenu: ModelMenuSource?
+    @State private var terminalText = ""
+    @State private var address = ""
+    @State private var browserURL: URL?
+    @State private var browserError = ""
+
+    var body: some View {
+        Group {
+            switch panel {
+            case .changes: changes
+            case .browser: browser
+            case .files: files
+            case .terminal: terminal
+            case .chat: chat
+            case .tasks: tasks
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var changes: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(store.branch.isEmpty ? "작업 폴더" : store.branch).korean()
+                Spacer()
+                Button("새로고침") { store.refreshDirectory() }.controlSize(.small)
+            }
+            if store.changes.isEmpty {
+                Text("표시할 Git 변경 사항이 없습니다.").korean(10).foregroundStyle(Palette.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(store.changes) { change in
+                        Button {
+                            store.showDiff(change)
+                        } label: {
+                            HStack {
+                                Text(change.status).font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.secondary)
+                                Text(change.path).korean().lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(5)
+                        }
+                        .buttonStyle(HoverButton(selected: change.id == store.selectedChange?.id))
+                    }
+                }
+            }
+            .frame(maxHeight: 160)
+            if store.selectedChange != nil {
+                Rule()
+                ScrollView([.vertical, .horizontal]) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(store.diff.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) { _, line in
+                            Text(line.isEmpty ? " " : String(line))
+                                .foregroundStyle(line.hasPrefix("+") ? .green : line.hasPrefix("-") ? .red : Palette.primary)
+                        }
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private var files: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 5) {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([store.directory])
+                } label: {
+                    HStack { Glyph("a3e4e"); Text(store.directory.lastPathComponent).korean() }
+                }
+                .buttonStyle(HoverButton())
+                Text(store.directory.path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                Rule()
+                ForEach(store.projectFiles.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }, id: \.self) { url in
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } label: {
+                        HStack { Glyph("571c7"); Text(url.lastPathComponent).korean(); Spacer() }
+                    }
+                    .buttonStyle(HoverButton())
+                }
+            }
+        }
+    }
+
+    private var terminal: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("터미널").korean()
+                Spacer()
+                Button("git status") { Task { await gitStatus() } }.controlSize(.small)
+                icon("d8ce4", title: "터미널 닫기", width: 20, action: dismiss)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 30)
+            Rule()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(terminalText.isEmpty ? store.directory.path : terminalText)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Palette.secondary)
+                        .textSelection(.enabled)
+                    ForEach(store.activities.filter { $0.name == "bash" || $0.name == "terminal" }, id: \.id) { activity in
+                        Text("$ " + activity.input + "\n" + activity.output)
+                            .font(.system(size: 10, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(11)
+            }
+        }
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 0.6).allowsHitTesting(false) }
+    }
+
+    private var tasks: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 5) {
+                if store.activities.isEmpty {
+                    Text("기록된 도구 실행이 없습니다.").korean(10).foregroundStyle(Palette.secondary)
+                }
+                ForEach(store.activities.reversed(), id: \.id) { ToolLog(activity: $0) }
+            }
+        }
+    }
+
+    private var chat: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TranscriptView(store: store)
+            ComposerView(store: store, home: false, chooseFolder: { store.pickFolder() }, openMenu: $modelMenu, source: .side)
+        }
+    }
+
+    private var browser: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                TextField("https://", text: $address).onSubmit(loadAddress)
+                Button("열기", action: loadAddress)
+            }
+            .controlSize(.small)
+            if let browserURL { WebPreview(url: browserURL).id(browserURL) }
+            if !browserError.isEmpty { Text(browserError).korean(10).foregroundStyle(Palette.secondary) }
+        }
+    }
+
+    private func gitStatus() async {
+        let git = URL(fileURLWithPath: "/usr/bin/git")
+        let output: String
+        do { output = try await runLocal(git, ["status", "-sb"], directory: store.directory) }
+        catch { output = error.localizedDescription }
+        terminalText = "$ git status -sb\n" + output
+    }
+
+    private func loadAddress() {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text.contains("://") ? text : "https://" + text),
+              let scheme = url.scheme, ["http", "https"].contains(scheme), url.host != nil else {
+            browserError = "웹 주소를 확인하세요."
+            return
+        }
+        browserError = ""
+        browserURL = url
+    }
+}
+
+private struct WebPreview: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.load(URLRequest(url: url))
+        return view
+    }
+    func updateNSView(_ view: WKWebView, context: Context) {}
+}
+
+struct SettingsView: View {
+    @Bindable var store: Workspace
+    @Binding var notices: Bool
+    let dismiss: () -> Void
+    @State private var page: SettingsPage
+    @State private var enginePath = ""
+    @State private var filter = ""
+    @AppStorage("showOmOLog") private var showLog = false
+    @AppStorage("sidebarVisible") private var sidebar = false
+
+    init(store: Workspace, initialPage: SettingsPage, notices: Binding<Bool>, dismiss: @escaping () -> Void) {
+        self.store = store
+        self._notices = notices
+        self.dismiss = dismiss
+        self._page = State(initialValue: initialPage)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.42).ignoresSafeArea().onTapGesture(perform: dismiss)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("설정").korean(11)
+                    Spacer()
+                    icon("46775", title: "설정 닫기", width: 22, action: dismiss)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                Rule()
+                HStack(spacing: 0) {
+                    navigation
+                    Rectangle().fill(Palette.line).frame(width: 0.5)
+                    ScrollView {
+                        detail
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(13)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: 805)
+            .background(Palette.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 0.5).allowsHitTesting(false) }
+            .padding(.vertical, 11)
+            .padding(.horizontal, 22)
+        }
+        .onAppear { enginePath = store.binaryOverride }
+        .onExitCommand(perform: dismiss)
+    }
+
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Glyph("0d48a")
+                TextField("검색", text: $filter).textFieldStyle(.plain).korean(10)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 23)
+            .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 6))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(SettingsPage.allCases.filter { filter.isEmpty || $0.rawValue.localizedCaseInsensitiveContains(filter) }, id: \.self) { item in
+                        if filter.isEmpty && [.models, .plugins, .desktop].contains(item) {
+                            Rule().padding(.vertical, 7).padding(.horizontal, 5)
+                        }
+                        Button {
+                            page = item
+                        } label: {
+                            HStack(spacing: 8) {
+                                Glyph(item.icon)
+                                Text(item.rawValue).korean(10.5)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                        }
+                        .buttonStyle(HoverButton(selected: item == page))
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(width: 165)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Palette.background)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch page {
+        case .models:
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Text("모델 연결").korean(11).bold()
+                    Text("로컬").korean(9).foregroundStyle(Palette.secondary)
+                }
+                Text("OmO에서 사용할 모델과 로컬 실행 환경을 확인합니다.").korean(10.5)
+                Rule().padding(.top, 25)
+                settingRow("기본 모델", value: store.currentModel.map { "\($0.provider) · \($0.name)" } ?? "사용 가능한 모델 없음",
+                           state: modelStatus)
+                settingRow("엔진", value: store.version.isEmpty ? "OmO Native · 로컬 실행" : store.version,
+                           state: store.opening ? "연결 중" : store.connected ? "준비됨" : "연결 끊김")
+                settingRow("작업 폴더", value: store.directory.path)
+                Rule()
+                Text("omo 실행 파일").korean(11)
+                HStack {
+                    TextField("자동 검색", text: $enginePath).textFieldStyle(.roundedBorder)
+                    Button("찾기…", action: pickExecutable)
+                    Button("연결") { Task { await store.saveExecutable(enginePath) } }
+                        .disabled(!store.canNavigate)
+                }
+                .korean(10)
+                if let path = try? EngineLocation.resolve(store.binaryOverride).path {
+                    Text(path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                }
+                if let warning = store.warning { Text(warning).foregroundStyle(.orange).korean(10).textSelection(.enabled) }
+                if let issue = store.issue { Text(issue).foregroundStyle(.orange).korean(10).textSelection(.enabled) }
+                DisclosureGroup("엔진 로그", isExpanded: $showLog) {
+                    Text(store.diagnostics.isEmpty ? "기록된 진단 로그가 없습니다." : store.diagnostics.joined(separator: "\n"))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Palette.secondary)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 6)
+                }
+                .korean(10)
+            }
+        case .workspace:
+            VStack(alignment: .leading, spacing: 11) {
+                settingRow("작업 폴더", value: store.directory.path)
+                if !store.branch.isEmpty { settingRow("Git 브랜치", value: store.branch) }
+                Button("폴더 선택…") { store.pickFolder() }.disabled(!store.canNavigate)
+                Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([store.directory]) }
+            }
+        case .account:
+            settingRow("로컬 계정", value: NSFullUserName())
+        case .appearance:
+            Toggle("사이드바 표시", isOn: $sidebar).korean()
+        case .notifications:
+            Toggle("엔진 알림 표시", isOn: $notices).korean()
+        case .privacy:
+            settingRow("대화 저장", value: "대화와 실행 기록은 이 Mac의 OmO Desktop 지원 폴더에 저장됩니다.")
+        case .features:
+            settingRow("단축키", value: "Command + N 새 대화 · Command + K 검색 · Command + O 작업 폴더")
+        case .plugins:
+            VStack(alignment: .leading, spacing: 10) {
+                settingRow("OmO 플러그인", value: "로컬 omo 설정에서 관리합니다.")
+                Button("설정 폴더 열기") {
+                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appending(path: ".omo")])
+                }
+            }
+        case .code:
+            settingRow("도구 실행 권한", value: "대화 입력창 아래에서 작업별 권한을 선택할 수 있습니다.")
+        case .desktop:
+            settingRow("OmO Desktop", value: store.version)
+        }
+    }
+
+    private var modelStatus: String {
+        guard store.currentModel != nil else { return "연결 필요" }
+        switch store.providerAnswered {
+        case true?: return "연결됨"
+        case false?: return "응답 실패"
+        case nil: return "설정됨"
+        }
+    }
+
+    private func settingRow(_ title: String, value: String, state: String? = nil) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).korean(11)
+                Text(value).korean(10).foregroundStyle(Palette.secondary).textSelection(.enabled)
+            }
+            Spacer(minLength: 5)
+            if let state { Text(state).korean(9.5).foregroundStyle(Palette.secondary) }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func pickExecutable() {
+        let panel = NSOpenPanel()
+        panel.prompt = "선택"
+        panel.begin { response in
+            if response == .OK, let url = panel.url { enginePath = url.path }
+        }
+    }
+}
