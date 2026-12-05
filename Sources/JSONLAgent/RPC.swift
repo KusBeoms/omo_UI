@@ -1,42 +1,29 @@
 import AgentKit
 import Foundation
 
-typealias JSONObject = [String: Any]
-
-enum EngineLocation {
-    static func resolve(_ override: String) throws -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let path = override.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidates = path.isEmpty
-            ? [home + "/.local/bin/omo", home + "/.bun/bin/omo", "/opt/homebrew/bin/omo", "/usr/local/bin/omo"]
-                + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { $0 + "/omo" }
-            : [(path as NSString).expandingTildeInPath]
-        guard let found = candidates.first(where: { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }) else {
-            throw EngineError("omo 실행 파일을 찾을 수 없습니다. 설정에서 경로를 확인하세요.")
-        }
-        return URL(fileURLWithPath: found)
-    }
-}
+public typealias JSONObject = [String: Any]
 
 @MainActor
-final class RPC {
-    var onEvent: ((JSONObject) -> Void)?
-    var onDiagnostic: ((String) -> Void)?
-    var onExit: ((Int32) -> Void)?
+public final class RPC {
+    public var onEvent: ((JSONObject) -> Void)?
+    public var onDiagnostic: ((String) -> Void)?
+    public var onExit: ((Int32) -> Void)?
+
+    private let engineName: String
 
     private let process = Process()
     private let input = Pipe()
     private var pending: [String: CheckedContinuation<JSONObject, Error>] = [:]
     private var isClosed = false
 
-    init(executable: URL, directory: URL, session: URL?, permission: String) throws {
+    public init(engineName: String, executable: URL, directory: URL, arguments: [String], environment: [String: String]) throws {
+        self.engineName = engineName
         let output = Pipe()
         let errors = Pipe()
         process.executableURL = executable
         process.currentDirectoryURL = directory
-        process.arguments = ["--mode", "rpc", "--permission-preset", permission]
-            + (session.map { ["--session", $0.path] } ?? ["--no-session"])
-        process.environment = LocalProcess.environment
+        process.arguments = arguments
+        process.environment = environment
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
@@ -45,14 +32,13 @@ final class RPC {
         read(errors.fileHandleForReading, json: false)
     }
 
-    func request(_ type: String, _ arguments: JSONObject = [:], timeout: Duration = .seconds(25)) async throws -> JSONObject {
-        guard !isClosed, process.isRunning else { throw EngineError("OmO 연결이 종료되었습니다.") }
+    public func request(_ type: String, _ arguments: JSONObject = [:], timeout: Duration = .seconds(25)) async throws -> JSONObject {
+        guard !isClosed, process.isRunning else { throw EngineError("\(engineName) 연결이 종료되었습니다.") }
         let id = UUID().uuidString
         var command = arguments
         command["id"] = id
         command["type"] = type
-        var data = try JSONSerialization.data(withJSONObject: command)
-        data.append(10)
+        let data = try Self.line(command)
         return try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             do {
@@ -61,14 +47,25 @@ final class RPC {
                 pending.removeValue(forKey: id)?.resume(throwing: error)
                 return
             }
-            Task { [weak self] in
+            Task { [weak self, engineName] in
                 try? await Task.sleep(for: timeout)
-                self?.pending.removeValue(forKey: id)?.resume(throwing: EngineError("OmO 응답 시간 초과 (\(type))"))
+                self?.pending.removeValue(forKey: id)?.resume(throwing: EngineError("\(engineName) 응답 시간 초과 (\(type))"))
             }
         }
     }
 
-    func close() {
+    public func write(_ record: JSONObject) throws {
+        guard !isClosed, process.isRunning else { throw EngineError("\(engineName) 연결이 종료되었습니다.") }
+        try input.fileHandleForWriting.write(contentsOf: Self.line(record))
+    }
+
+    private static func line(_ object: JSONObject) throws -> Data {
+        var data = try JSONSerialization.data(withJSONObject: object)
+        data.append(10)
+        return data
+    }
+
+    public func close() {
         guard !isClosed else { return }
         isClosed = true
         try? input.fileHandleForWriting.close()
@@ -114,7 +111,7 @@ final class RPC {
             if event["success"] as? Bool == true {
                 reply.resume(returning: event["data"] as? JSONObject ?? [:])
             } else {
-                reply.resume(throwing: EngineError(event["error"] as? String ?? "OmO 요청에 실패했습니다."))
+                reply.resume(throwing: EngineError(event["error"] as? String ?? "\(engineName) 요청에 실패했습니다."))
             }
         } else {
             onEvent?(event)

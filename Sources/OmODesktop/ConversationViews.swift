@@ -175,7 +175,16 @@ struct ComposerView: View {
             .buttonStyle(HoverButton())
             .help("모델과 생각 깊이 선택")
             .anchorPreference(key: ModelButtonAnchor.self, value: .bounds) { pickModel ? $0 : nil }
-            permissionMenu
+            if store.permissionPresets.isEmpty {
+                Text("확인 없이 실행")
+                    .font(.system(size: z(11))).lineLimit(1)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.horizontal, z(8.5))
+                    .fixedSize()
+                    .help("\(store.engineName)는 도구를 실행하기 전에 묻지 않습니다")
+            } else {
+                permissionMenu
+            }
         }
         .padding(.horizontal, z(6))
         .frame(height: home ? z(29.5) : z(27))

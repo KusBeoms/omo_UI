@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 
-enum OmoDecoder {
+enum JSONLDecoder {
     static func model(_ object: JSONObject?) -> AgentModel? {
         guard let object, let modelID = object["id"] as? String, let provider = object["provider"] as? String else { return nil }
         let url = (object["baseUrl"] as? String).flatMap(URL.init(string:))
@@ -26,7 +26,7 @@ enum OmoDecoder {
         return ContextUsage(tokens: tokens, window: window, percent: percent)
     }
 
-    static func event(_ event: JSONObject) -> AgentEvent? {
+    static func event(_ event: JSONObject, engineName: String) -> AgentEvent? {
         switch event["type"] as? String {
         case "agent_start":
             return .turnStarted
@@ -49,7 +49,7 @@ enum OmoDecoder {
         case "tool_execution_start", "tool_execution_update", "tool_execution_end":
             return tool(event)
         case "extension_ui_request":
-            return uiRequest(event)
+            return uiRequest(event, engineName: engineName)
         case "question_resolved", "ui_request_settled":
             return ((event["uiRequestId"] ?? event["id"]) as? String).map { .dialogResolved($0) }
         default:
@@ -113,7 +113,7 @@ enum OmoDecoder {
                                 failed: finished && (event["isError"] as? Bool ?? false)))
     }
 
-    private static func uiRequest(_ event: JSONObject) -> AgentEvent? {
+    private static func uiRequest(_ event: JSONObject, engineName: String) -> AgentEvent? {
         guard let method = event["method"] as? String else { return nil }
         if method == "notify" {
             guard event["notifyType"] as? String == "error", let message = event["message"] as? String else { return nil }
@@ -127,7 +127,7 @@ enum OmoDecoder {
         }
         let message = ([event["message"] as? String ?? event["prompt"] as? String].compactMap { $0 } + questions)
             .joined(separator: "\n\n")
-        return .dialog(EngineDialog(id: id, kind: kind, title: event["title"] as? String ?? "OmO", message: message,
+        return .dialog(EngineDialog(id: id, kind: kind, title: event["title"] as? String ?? engineName, message: message,
                                     options: event["options"] as? [String] ?? [],
                                     prefill: event["prefill"] as? String ?? "",
                                     placeholder: event["placeholder"] as? String ?? "응답",

@@ -6,7 +6,7 @@ public struct AgentModel: Identifiable, Equatable {
     public let name: String
     public let supportsImages: Bool
     public let localEndpoint: String?
-    public let levels: [String]
+    public var levels: [String]
 
     public var id: String { "\(provider)/\(modelID)" }
 

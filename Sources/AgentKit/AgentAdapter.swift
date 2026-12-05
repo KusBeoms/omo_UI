@@ -12,17 +12,32 @@ public struct PermissionPreset: Identifiable {
     }
 }
 
+public struct SessionRequest {
+    public let directory: URL
+    public let key: UUID
+    // 엔진이 발급한 세션 id, 파일 기반 엔진은 nil
+    public let reference: String?
+
+    public var file: URL { directory.appending(path: "\(key.uuidString).jsonl") }
+
+    public init(directory: URL, key: UUID, reference: String?) {
+        self.directory = directory
+        self.key = key
+        self.reference = reference
+    }
+}
+
 public struct SessionOptions {
     public let executable: URL
     public let directory: URL
     // nil이면 저장하지 않는 세션
-    public let sessionFile: URL?
+    public let session: SessionRequest?
     public let permission: String
 
-    public init(executable: URL, directory: URL, sessionFile: URL?, permission: String) {
+    public init(executable: URL, directory: URL, session: SessionRequest?, permission: String) {
         self.executable = executable
         self.directory = directory
-        self.sessionFile = sessionFile
+        self.session = session
         self.permission = permission
     }
 }
@@ -114,6 +129,11 @@ public enum AgentEvent {
 
 @MainActor
 public protocol AgentAdapter {
+    // 저장되는 값, 바꾸지 않음
+    var id: String { get }
+    var name: String { get }
+    var executableName: String { get }
+    // 비어 있으면 권한 기능 없음
     var permissionPresets: [PermissionPreset] { get }
     var defaultPermission: String { get }
     var fallbackVersion: String { get }
@@ -121,6 +141,13 @@ public protocol AgentAdapter {
 
     func resolveExecutable(_ override: String) throws -> URL
     func connect(_ options: SessionOptions) throws -> any AgentSession
+    func deleteSession(_ session: SessionRequest)
+}
+
+extension AgentAdapter {
+    public func deleteSession(_ session: SessionRequest) {
+        try? FileManager.default.removeItem(at: session.file)
+    }
 }
 
 @MainActor
@@ -128,6 +155,8 @@ public protocol AgentSession: AnyObject {
     var onEvent: ((AgentEvent) -> Void)? { get set }
     var onDiagnostic: ((String) -> Void)? { get set }
     var onExit: ((Int32) -> Void)? { get set }
+
+    var reference: String? { get }
 
     func version() async throws -> String
     func state() async throws -> AgentState

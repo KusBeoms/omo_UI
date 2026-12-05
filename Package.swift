@@ -6,8 +6,10 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "AgentKit"),
-        .target(name: "OmoAdapter", dependencies: ["AgentKit"]),
-        .executableTarget(name: "OmODesktop", dependencies: ["AgentKit", "OmoAdapter"],
+        .target(name: "JSONLAgent", dependencies: ["AgentKit"]),
+        .target(name: "OmoAdapter", dependencies: ["AgentKit", "JSONLAgent"]),
+        .target(name: "PiAdapter", dependencies: ["AgentKit", "JSONLAgent"]),
+        .executableTarget(name: "OmODesktop", dependencies: ["AgentKit", "OmoAdapter", "PiAdapter"],
                           exclude: ["AGENTS.md"], resources: [.copy("Assets")])
     ]
 )

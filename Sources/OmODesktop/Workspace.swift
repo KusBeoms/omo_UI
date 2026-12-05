@@ -11,6 +11,9 @@ struct Conversation: Identifiable, Codable, Equatable {
     let directory: URL
     let mode: WorkspaceMode
     var updated: Date
+    // nil은 엔진 선택 이전에 저장된 omo 대화
+    var engine: String?
+    var reference: String?
 }
 
 struct Change: Identifiable {
@@ -53,11 +56,14 @@ final class Workspace {
     var focusItemID: UUID?
     var selectedChange: Change?
     var diff = ""
-    var binaryOverride: String
+    var binaryOverride = ""
+    private(set) var engineID: String
+    private(set) var preferredEngineID: String
     private(set) var backStack: [UUID?] = []
     private(set) var forwardStack: [UUID?] = []
 
-    private let adapter: any AgentAdapter
+    let adapters: [any AgentAdapter]
+    private let persistsSettings: Bool
     private let storage: URL
     private var session: (any AgentSession)?
     private var streamingID: UUID?
@@ -66,14 +72,19 @@ final class Workspace {
     private var draftModel: AgentModel?
     private var draftEffort: String?
 
-    init(adapter: any AgentAdapter, storage: URL? = nil) {
-        self.adapter = adapter
-        permission = adapter.defaultPermission
+    init(adapters: [any AgentAdapter], storage: URL? = nil) {
+        self.adapters = adapters
+        persistsSettings = storage == nil
+        let preferred = storage == nil ? UserDefaults.standard.string(forKey: "engine") : nil
+        let initial = adapters.first { $0.id == preferred } ?? adapters[0]
+        engineID = initial.id
+        preferredEngineID = initial.id
+        permission = initial.defaultPermission
         self.storage = storage ?? URL.applicationSupportDirectory.appending(path: "OmO Desktop", directoryHint: .isDirectory)
         let defaultDirectory = self.storage.appending(path: "Workspace", directoryHint: .isDirectory)
         let saved = UserDefaults.standard.string(forKey: "workspaceDirectory").map { URL(fileURLWithPath: $0) }
         directory = storage == nil ? (saved.flatMap { Self.isDirectory($0) ? $0 : nil } ?? defaultDirectory) : defaultDirectory
-        binaryOverride = storage == nil ? (UserDefaults.standard.string(forKey: "omoExecutable") ?? "") : ""
+        binaryOverride = savedExecutable(initial.id)
         do {
             try FileManager.default.createDirectory(at: defaultDirectory, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: self.storage.appending(path: "Sessions"), withIntermediateDirectories: true)
@@ -91,6 +102,9 @@ final class Workspace {
     var activities: [ToolActivity] { items.compactMap { if case .tool(let activity) = $0.kind { activity } else { nil } } }
     var canSend: Bool { connected && !busy && !opening && !sending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) }
     var canNavigate: Bool { !busy && !opening && !stopping && !sending }
+    private var adapter: any AgentAdapter { adapters.first { $0.id == engineID } ?? adapters[0] }
+    var engineName: String { adapter.name }
+    var engineExecutableName: String { adapter.executableName }
     var executablePath: String { resolvedPath(binaryOverride) ?? "연결되지 않음" }
     var permissionPresets: [PermissionPreset] { adapter.permissionPresets }
     var engineConfigDirectory: URL { adapter.configDirectory }
@@ -117,8 +131,40 @@ final class Workspace {
     func saveExecutable(_ path: String) async {
         guard canNavigate else { return }
         binaryOverride = path
-        UserDefaults.standard.set(path, forKey: "omoExecutable")
+        UserDefaults.standard.set(path, forKey: "\(engineID)Executable")
         await reconnect()
+    }
+
+    // 새 대화에 쓸 엔진, 기존 대화는 만든 엔진 유지
+    func selectEngine(_ id: String) {
+        guard canNavigate else { explainBlock(); return }
+        guard id != preferredEngineID || id != engineID, adapters.contains(where: { $0.id == id }) else { return }
+        preferredEngineID = id
+        if persistsSettings { UserDefaults.standard.set(id, forKey: "engine") }
+        draftModel = nil
+        draftEffort = nil
+        warning = nil
+        if activeID != nil { navigate(nil) }
+        else { Task { await open(nil) } }
+    }
+
+    private func savedExecutable(_ id: String) -> String {
+        persistsSettings ? (UserDefaults.standard.string(forKey: "\(id)Executable") ?? "") : ""
+    }
+
+    private func use(_ id: String) {
+        guard id != engineID else { return }
+        engineID = id
+        binaryOverride = savedExecutable(id)
+        permission = adapter.defaultPermission
+        models = []
+        currentModel = nil
+        effort = "off"
+        version = ""
+    }
+
+    private func sessionRequest(_ conversation: Conversation) -> SessionRequest {
+        SessionRequest(directory: storage.appending(path: "Sessions"), key: conversation.id, reference: conversation.reference)
     }
 
     func close() {
@@ -259,7 +305,7 @@ final class Workspace {
 
         if activeID == nil {
             let suggested = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? files.first?.lastPathComponent ?? "새 세션"
-            let conversation = Conversation(id: UUID(), title: String(suggested.prefix(44)), directory: directory, mode: mode, updated: Date())
+            let conversation = Conversation(id: UUID(), title: String(suggested.prefix(44)), directory: directory, mode: mode, updated: Date(), engine: engineID)
             conversations.append(conversation)
             backStack.append(nil)
             forwardStack = []
@@ -356,7 +402,7 @@ final class Workspace {
     var blockedReason: String {
         if stopping { return "응답을 중지하는 중입니다. 잠시 기다려 주세요." }
         if busy { return "응답이 끝나면 이동할 수 있습니다. 지금 멈추려면 ⌘.을 누르세요." }
-        if opening || sending { return "OmO 엔진과 연결하는 중입니다. 잠시 기다려 주세요." }
+        if opening || sending { return "\(engineName) 엔진과 연결하는 중입니다. 잠시 기다려 주세요." }
         return ""
     }
 
@@ -369,11 +415,12 @@ final class Workspace {
     func deleteConversation(_ id: UUID) {
         guard canNavigate else { explainBlock(); return }
         guard conversations.contains(where: { $0.id == id }) else { return }
+        guard let conversation = conversations.first(where: { $0.id == id }) else { return }
         if activeID == id { activate(nil) }
         backStack.removeAll { $0 == id }
         forwardStack.removeAll { $0 == id }
         conversations.removeAll { $0.id == id }
-        try? FileManager.default.removeItem(at: storage.appending(path: "Sessions/\(id.uuidString).jsonl"))
+        adapters.first { $0.id == conversation.engine ?? "omo" }?.deleteSession(sessionRequest(conversation))
         saveIndex()
     }
 
@@ -399,7 +446,7 @@ final class Workspace {
         items.map { item in
             switch item.kind {
             case .user: return "사용자\n\n" + item.text
-            case .assistant: return "OmO\n\n" + item.text
+            case .assistant: return engineName + "\n\n" + item.text
             case .tool(let activity): return "\(activity.name)\n\n```\n\(activity.input)\n\(activity.output)\n```"
             case .notice: return item.text
             }
@@ -416,14 +463,18 @@ final class Workspace {
         diagnostics = []
         streamingID = nil
         do {
+            let requested = conversation.map { $0.engine ?? "omo" } ?? preferredEngineID
+            guard adapters.contains(where: { $0.id == requested }) else {
+                throw EngineError("이 대화를 만든 엔진을 지원하지 않습니다. \(requested)")
+            }
+            use(requested)
             let executable = try adapter.resolveExecutable(binaryOverride)
             let workingDirectory = conversation?.directory ?? directory
             guard Self.isDirectory(workingDirectory) else {
                 throw EngineError("작업 폴더를 열 수 없습니다. \(workingDirectory.path)")
             }
-            let sessionFile = conversation.map { storage.appending(path: "Sessions/\($0.id.uuidString).jsonl") }
             let pipe = try adapter.connect(SessionOptions(executable: executable, directory: workingDirectory,
-                                                          sessionFile: sessionFile, permission: permission ?? self.permission))
+                                                          session: conversation.map(sessionRequest), permission: permission ?? self.permission))
             session = pipe
             pipe.onEvent = { [weak self] event in self?.handle(event) }
             pipe.onDiagnostic = { [weak self] message in
@@ -437,7 +488,7 @@ final class Workspace {
                 self.busy = false
                 self.stopping = false
                 self.dialogs = []
-                self.warning = "OmO 연결이 종료되었습니다 (\(status))."
+                self.warning = "\(self.engineName) 연결이 종료되었습니다 (\(status))."
             }
             async let available = pipe.models()
             async let info = pipe.version()
@@ -453,8 +504,12 @@ final class Workspace {
             }
             version = (try? await info) ?? adapter.fallbackVersion
             connected = true
+            if let reference = pipe.reference, let index = conversations.firstIndex(where: { $0.id == conversation?.id }) {
+                conversations[index].reference = reference
+                saveIndex()
+            }
             await refreshContextUsage()
-            if currentModel == nil { warning = "OmO에서 사용할 모델을 찾지 못했습니다. 모델 연결을 확인하세요." }
+            if currentModel == nil { warning = "\(engineName)에서 사용할 모델을 찾지 못했습니다. 모델 연결을 확인하세요." }
         } catch {
             close()
             warning = diagnostics.last ?? error.localizedDescription

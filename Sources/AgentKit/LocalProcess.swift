@@ -16,7 +16,8 @@ public enum LocalProcess {
     }
 }
 
-public func runLocal(_ executable: URL, _ arguments: [String], directory: URL) async throws -> String {
+public func runLocal(_ executable: URL, _ arguments: [String], directory: URL,
+                     environment: [String: String] = LocalProcess.environment) async throws -> String {
     try await withCheckedThrowingContinuation { continuation in
         DispatchQueue.global(qos: .utility).async {
             let process = Process()
@@ -24,7 +25,7 @@ public func runLocal(_ executable: URL, _ arguments: [String], directory: URL) a
             process.executableURL = executable
             process.arguments = arguments
             process.currentDirectoryURL = directory
-            process.environment = LocalProcess.environment
+            process.environment = environment
             process.standardOutput = output
             process.standardError = output
             do {

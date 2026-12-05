@@ -261,6 +261,7 @@ struct SettingsView: View {
             .padding(.horizontal, z(22))
         }
         .onAppear { enginePath = store.binaryOverride }
+        .onChange(of: store.engineID) { enginePath = store.binaryOverride }
         .onExitCommand(perform: requestDismiss)
         .alert("저장하지 않은 엔진 경로가 있습니다", isPresented: $confirmingDiscard) {
             Button("버리고 닫기", role: .destructive) { dismiss() }
@@ -325,16 +326,23 @@ struct SettingsView: View {
                     Text("모델 연결").korean(11).bold()
                     Text("로컬").korean(9).foregroundStyle(Palette.secondary)
                 }
-                Text("모델과 인증은 설치된 omo 설정을 사용합니다. omo에서 모델 제공자 인증을 마친 뒤 아래 ‘저장 및 연결’을 누르세요.")
+                Text("모델과 인증은 설치된 \(store.engineExecutableName) 설정을 사용합니다. \(store.engineExecutableName)에서 모델 제공자 인증을 마친 뒤 아래 ‘저장 및 연결’을 누르세요.")
                     .korean(10.5).foregroundStyle(Palette.secondary)
-                Rule().padding(.top, z(25))
+                Picker("새 대화 엔진", selection: Binding(get: { store.preferredEngineID }, set: { store.selectEngine($0) })) {
+                    ForEach(store.adapters.map { (id: $0.id, name: $0.name) }, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .disabled(!store.canNavigate)
+                .korean(10)
+                Rule().padding(.top, z(12))
                 settingRow("기본 모델", value: store.currentModel.map { "\($0.provider) · \($0.name)" } ?? "사용 가능한 모델 없음",
                            state: modelStatus)
-                settingRow("엔진", value: store.version.isEmpty ? "OmO Native · 로컬 실행" : store.version,
+                settingRow("엔진", value: store.version.isEmpty ? "\(store.engineName) · 로컬 실행" : store.version,
                            state: store.opening ? "연결 중" : store.connected ? "준비됨" : "연결 끊김")
                 settingRow("작업 폴더", value: store.directory.path)
                 Rule()
-                Text("omo 실행 파일").korean(11)
+                Text("\(store.engineExecutableName) 실행 파일").korean(11)
                 HStack {
                     TextField("자동 검색", text: $enginePath).textFieldStyle(.roundedBorder)
                     Button("찾기…", action: pickExecutable)
@@ -369,7 +377,7 @@ struct SettingsView: View {
         case .account:
             VStack(alignment: .leading, spacing: z(11)) {
                 settingRow("이 Mac 사용자", value: NSFullUserName().isEmpty ? NSUserName() : NSFullUserName())
-                Text("이 앱은 별도 계정으로 로그인하지 않습니다. 모델 제공자 인증은 omo 설정에서 관리합니다.")
+                Text("이 앱은 별도 계정으로 로그인하지 않습니다. 모델 제공자 인증은 \(store.engineExecutableName) 설정에서 관리합니다.")
                     .korean(10).foregroundStyle(Palette.secondary)
             }
         case .appearance:
@@ -395,13 +403,13 @@ struct SettingsView: View {
             settingRow("단축키", value: "⌘N 새 대화 · ⌘K 검색 · ⌘O 프로젝트 폴더 · ⌘B 사이드바 · ⌘R 대화 이름 바꾸기 · ⌘, 설정 · ⌘= / ⌘- 화면 확대·축소 · ⌘0 원본 크기")
         case .plugins:
             VStack(alignment: .leading, spacing: z(10)) {
-                settingRow("OmO 플러그인", value: "로컬 omo 설정에서 관리합니다.")
+                settingRow("\(store.engineName) 플러그인", value: "로컬 \(store.engineExecutableName) 설정에서 관리합니다.")
                 Button("설정 폴더 열기") {
                     NSWorkspace.shared.activateFileViewerSelecting([store.engineConfigDirectory])
                 }
             }
         case .code:
-            settingRow("도구 실행 권한", value: "대화 입력창 아래에서 작업별 권한을 선택할 수 있습니다.")
+            settingRow("도구 실행 권한", value: store.permissionPresets.isEmpty ? "\(store.engineName)는 권한 설정이 없어 도구를 확인 없이 실행합니다." : "대화 입력창 아래에서 작업별 권한을 선택할 수 있습니다.")
         case .desktop:
             settingRow("OmO Desktop", value: store.version)
         }

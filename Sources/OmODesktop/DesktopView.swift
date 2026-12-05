@@ -233,8 +233,8 @@ struct DesktopView: View {
     /// Shown when no engine is attached: says what is missing and offers the two ways out.
     private var connectCard: some View {
         VStack(alignment: .leading, spacing: z(7)) {
-            Text("OmO 엔진에 연결되지 않았습니다").korean(12)
-            Text("omo가 설치되어 있는지 확인하고, 모델 제공자 인증을 마쳤다면 다시 연결해 보세요.")
+            Text("\(store.engineName) 엔진에 연결되지 않았습니다").korean(12)
+            Text("\(store.engineExecutableName)가 설치되어 있는지 확인하고, 모델 제공자 인증을 마쳤다면 다시 연결해 보세요.")
                 .korean(10).foregroundStyle(Palette.secondary)
             if let issue = store.issue {
                 Text(issue).korean(9.5).foregroundStyle(.orange).textSelection(.enabled)
@@ -749,7 +749,7 @@ struct DesktopView: View {
         case .message(let item):
             VStack(alignment: .leading, spacing: z(3)) {
                 Text(String(item.text.prefix(160))).korean(10).lineLimit(2)
-                Text(item.kind == .user ? "내 메시지 · 이 대화" : "OmO 답변 · 이 대화")
+                Text(item.kind == .user ? "내 메시지 · 이 대화" : "\(store.engineName) 답변 · 이 대화")
                     .korean(9).foregroundStyle(Palette.secondary)
             }
         }
