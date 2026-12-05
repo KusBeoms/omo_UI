@@ -11,7 +11,8 @@ OmODesktop/
 ├── DesktopView.swift          # root layout, DesktopPanel, SettingsPage
 ├── ConversationViews.swift    # ComposerView, TranscriptView, MarkdownMessage, ToolLog, DialogCard
 ├── ToolAndSettingsViews.swift # ToolPane, WebPreview, SettingsView
-├── ModelPicker.swift          # ModelMenuSource, ModelPicker
+├── ModelPicker.swift          # ComposerMenu, ModelPicker
+├── EnginePicker.swift         # harness menu above the composer
 ├── Design.swift               # Palette, DesignAsset, Glyph, PromptEditor, AppWindow
 └── Assets/                    # SVG + font resources (no AGENTS.md; parent covers it)
 ```

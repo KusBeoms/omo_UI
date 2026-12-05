@@ -1,10 +1,15 @@
 import AgentKit
 import SwiftUI
 
-/// Which composer opened the model menu; the side chat has its own composer.
-enum ModelMenuSource { case main, side }
+/// Which composer button opened a menu; the side chat has its own composer.
+struct ComposerMenu: Equatable {
+    enum Kind { case engine, model }
+    enum Source { case main, side }
+    let kind: Kind
+    let source: Source
+}
 
-/// Position of the composer's model button, so the menu can be drawn above the whole window content.
+/// Position of the composer button whose menu is open, so the menu can be drawn above the whole window content.
 struct ModelButtonAnchor: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
@@ -265,7 +270,7 @@ struct ModelPicker: View {
     }
 }
 
-private struct MenuSurface: ViewModifier {
+struct MenuSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(Palette.raised)
@@ -277,7 +282,7 @@ private struct MenuSurface: ViewModifier {
     }
 }
 
-private struct MenuRow: ButtonStyle {
+struct MenuRow: ButtonStyle {
     var selected = false
     func makeBody(configuration: Configuration) -> some View {
         Row(configuration: configuration, selected: selected)

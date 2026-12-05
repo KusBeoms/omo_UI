@@ -69,11 +69,12 @@ Measured by grep over tracked Swift files (counts are regex name matches, not LS
 OMO_BUILD_CONFIGURATION=debug ./Support/build-app.sh
 swift build -c release --jobs 4         # what the script runs first
 open dist/OmO.app
+./Support/test.sh
 ```
 
 ## NOTES
 - Requires macOS 14+ and Swift 5.10+ (Package.swift, README.md). Local toolchain: `/usr/bin/swift`.
-- There are no tests in the repo. Verification is manual: run the app against an installed `omo`.
+- Unit tests: `./Support/test.sh` (Swift Testing, see docs/testing.md). Views are verified manually.
 - The app needs an `omo` binary: `~/.local/bin/omo`, `~/.bun/bin/omo`, Homebrew paths, or PATH, or the path set in Settings.
 - Conversation files are written under `~/Library/Application Support/OmO Desktop/Sessions` (Workspace.swift).
 - Working tree had uncommitted edits to App.swift, DesktopView.swift, Workspace.swift and an untracked UI_UX_IMPROVEMENTS.md when this file was generated; this file describes the working tree as read.

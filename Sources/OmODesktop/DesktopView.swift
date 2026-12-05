@@ -69,7 +69,7 @@ struct DesktopView: View {
     @AppStorage("showOmOLog") private var showLog = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settings: SettingsPage?
-    @State private var modelMenu: ModelMenuSource?
+    @State private var modelMenu: ComposerMenu?
     @State private var modelMenuEntered = false
     @State private var search = false
     @State private var query = ""
@@ -179,18 +179,26 @@ struct DesktopView: View {
         return GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 Color.clear.contentShape(Rectangle()).onTapGesture { modelMenu = nil }
-                ModelPicker(
-                    models: store.models, current: store.currentModel, effort: store.effort, busy: store.busy,
-                    button: proxy[anchor], bounds: proxy.size,
-                    selectModel: { model in modelMenu = nil; Task { await store.selectModel(model) } },
-                    selectEffort: { level in modelMenu = nil; Task { await store.selectEffort(level) } },
-                    openSettings: { modelMenu = nil; settings = .models }
-                )
-                .opacity(visible ? 1 : home ? 0.2 : 0.28)
-                .animation(reduceMotion ? nil : home ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.20), value: modelMenuEntered)
-                .offset(y: visible ? 0 : z(4))
-                .animation(reduceMotion ? nil : home ? .easeOut(duration: 0.19) : .easeInOut(duration: 0.21), value: modelMenuEntered)
-                Button("모델 메뉴 닫기") { modelMenu = nil }
+                if modelMenu?.kind == .engine {
+                    EnginePicker(
+                        engines: store.adapters, current: store.engineID, opensNewConversation: store.activeID != nil,
+                        button: proxy[anchor], bounds: proxy.size,
+                        select: { id in modelMenu = nil; store.selectEngine(id) }
+                    )
+                } else {
+                    ModelPicker(
+                        models: store.models, current: store.currentModel, effort: store.effort, busy: store.busy,
+                        button: proxy[anchor], bounds: proxy.size,
+                        selectModel: { model in modelMenu = nil; Task { await store.selectModel(model) } },
+                        selectEffort: { level in modelMenu = nil; Task { await store.selectEffort(level) } },
+                        openSettings: { modelMenu = nil; settings = .models }
+                    )
+                    .opacity(visible ? 1 : home ? 0.2 : 0.28)
+                    .animation(reduceMotion ? nil : home ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.20), value: modelMenuEntered)
+                    .offset(y: visible ? 0 : z(4))
+                    .animation(reduceMotion ? nil : home ? .easeOut(duration: 0.19) : .easeInOut(duration: 0.21), value: modelMenuEntered)
+                }
+                Button("메뉴 닫기") { modelMenu = nil }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0)
                     .allowsHitTesting(false)

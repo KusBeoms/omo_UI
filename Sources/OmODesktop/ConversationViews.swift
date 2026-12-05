@@ -7,11 +7,12 @@ struct ComposerView: View {
     @Bindable var store: Workspace
     let home: Bool
     let chooseFolder: () -> Void
-    @Binding var openMenu: ModelMenuSource?
-    var source = ModelMenuSource.main
+    @Binding var openMenu: ComposerMenu?
+    var source = ComposerMenu.Source.main
     @State private var contentHeight: CGFloat = 17
 
-    private var pickModel: Bool { openMenu == source }
+    private var pickModel: Bool { openMenu == ComposerMenu(kind: .model, source: source) }
+    private var pickEngine: Bool { openMenu == ComposerMenu(kind: .engine, source: source) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -158,8 +159,9 @@ struct ComposerView: View {
                 if store.mode == .chat { hintText }
                 Spacer(minLength: z(2))
             }
+            engineButton
             Button {
-                openMenu = pickModel ? nil : source
+                openMenu = pickModel ? nil : ComposerMenu(kind: .model, source: source)
             } label: {
                 HStack(spacing: z(4)) {
                     Text(store.currentModel?.name ?? (store.opening ? "연결 중" : "모델 연결"))
@@ -188,6 +190,27 @@ struct ComposerView: View {
         }
         .padding(.horizontal, z(6))
         .frame(height: home ? z(29.5) : z(27))
+    }
+
+    private var engineButton: some View {
+        Button {
+            openMenu = pickEngine ? nil : ComposerMenu(kind: .engine, source: source)
+        } label: {
+            HStack(spacing: z(4)) {
+                Text(store.engineName).font(.system(size: z(11))).lineLimit(1)
+                Glyph("826b5")
+            }
+            .padding(.horizontal, z(8.5))
+            .frame(height: z(22))
+            .background(Color(hex: 0x282828).opacity(pickEngine ? 1 : 0), in: RoundedRectangle(cornerRadius: z(7)))
+        }
+        .buttonStyle(HoverButton())
+        .fixedSize()
+        .disabled(!store.canNavigate)
+        .opacity(store.canNavigate ? 1 : 0.45)
+        .help(store.canNavigate ? "하네스 선택" : store.blockedReason)
+        .accessibilityLabel("하네스 \(store.engineName)")
+        .anchorPreference(key: ModelButtonAnchor.self, value: .bounds) { pickEngine ? $0 : nil }
     }
 
     /// One line under the composer: what Return does, or why sending is not possible right now.

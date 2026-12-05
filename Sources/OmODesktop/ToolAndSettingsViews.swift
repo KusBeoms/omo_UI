@@ -7,7 +7,7 @@ struct ToolPane: View {
     @Bindable var store: Workspace
     let panel: DesktopPanel
     let dismiss: () -> Void
-    @Binding var modelMenu: ModelMenuSource?
+    @Binding var modelMenu: ComposerMenu?
     @State private var terminalText = ""
     @State private var address = ""
     @State private var browserURL: URL?
@@ -328,13 +328,7 @@ struct SettingsView: View {
                 }
                 Text("모델과 인증은 설치된 \(store.engineExecutableName) 설정을 사용합니다. \(store.engineExecutableName)에서 모델 제공자 인증을 마친 뒤 아래 ‘저장 및 연결’을 누르세요.")
                     .korean(10.5).foregroundStyle(Palette.secondary)
-                Picker("새 대화 엔진", selection: Binding(get: { store.preferredEngineID }, set: { store.selectEngine($0) })) {
-                    ForEach(store.adapters.map { (id: $0.id, name: $0.name) }, id: \.id) { Text($0.name).tag($0.id) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .disabled(!store.canNavigate)
-                .korean(10)
+                engineSelector
                 Rule().padding(.top, z(12))
                 settingRow("기본 모델", value: store.currentModel.map { "\($0.provider) · \($0.name)" } ?? "사용 가능한 모델 없음",
                            state: modelStatus)
@@ -344,10 +338,16 @@ struct SettingsView: View {
                 Rule()
                 Text("\(store.engineExecutableName) 실행 파일").korean(11)
                 HStack {
-                    TextField("자동 검색", text: $enginePath).textFieldStyle(.roundedBorder)
-                    Button("찾기…", action: pickExecutable)
-                    Button("저장 및 연결") { Task { await store.saveExecutable(enginePath) } }
+                    TextField("자동 검색", text: $enginePath)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, z(8))
+                        .frame(height: z(24))
+                        .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: z(6)))
+                        .overlay { RoundedRectangle(cornerRadius: z(6)).strokeBorder(Palette.border, lineWidth: 0.5).allowsHitTesting(false) }
+                    fieldButton("찾기…", action: pickExecutable)
+                    fieldButton("저장 및 연결") { Task { await store.saveExecutable(enginePath) } }
                         .disabled(!store.canNavigate)
+                        .opacity(store.canNavigate ? 1 : 0.45)
                 }
                 .korean(10)
                 if let path = store.resolvedPath(store.binaryOverride) {
@@ -413,6 +413,33 @@ struct SettingsView: View {
         case .desktop:
             settingRow("OmO Desktop", value: store.version)
         }
+    }
+
+    private var engineSelector: some View {
+        HStack(spacing: z(10)) {
+            Text("새 대화 하네스").korean(11)
+            HStack(spacing: z(2)) {
+                ForEach(store.adapters.map { (id: $0.id, name: $0.name) }, id: \.id) { engine in
+                    Button { store.selectEngine(engine.id) } label: {
+                        Text(engine.name).korean(10.5).frame(minWidth: z(48)).frame(height: z(20))
+                    }
+                    .buttonStyle(HoverButton(selected: engine.id == store.preferredEngineID, radius: 5))
+                    .accessibilityAddTraits(engine.id == store.preferredEngineID ? .isSelected : [])
+                }
+            }
+            .padding(z(2))
+            .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: z(7)))
+            .disabled(!store.canNavigate)
+            .opacity(store.canNavigate ? 1 : 0.45)
+        }
+    }
+
+    private func fieldButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).korean(10).padding(.horizontal, z(10)).frame(height: z(24))
+        }
+        .buttonStyle(HoverButton(radius: 6))
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: z(6)))
     }
 
     private var modelStatus: String {

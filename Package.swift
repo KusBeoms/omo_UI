@@ -10,6 +10,8 @@ let package = Package(
         .target(name: "OmoAdapter", dependencies: ["AgentKit", "JSONLAgent"]),
         .target(name: "PiAdapter", dependencies: ["AgentKit", "JSONLAgent"]),
         .executableTarget(name: "OmODesktop", dependencies: ["AgentKit", "OmoAdapter", "PiAdapter"],
-                          exclude: ["AGENTS.md"], resources: [.copy("Assets")])
+                          exclude: ["AGENTS.md"], resources: [.copy("Assets")]),
+        .testTarget(name: "AdapterTests", dependencies: ["AgentKit", "JSONLAgent", "OmoAdapter", "PiAdapter"]),
+        .testTarget(name: "AppTests", dependencies: ["AgentKit", "OmODesktop"])
     ]
 )

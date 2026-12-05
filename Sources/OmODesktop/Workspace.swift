@@ -131,7 +131,7 @@ final class Workspace {
     func saveExecutable(_ path: String) async {
         guard canNavigate else { return }
         binaryOverride = path
-        UserDefaults.standard.set(path, forKey: "\(engineID)Executable")
+        if persistsSettings { UserDefaults.standard.set(path, forKey: "\(engineID)Executable") }
         await reconnect()
     }
 
@@ -144,8 +144,12 @@ final class Workspace {
         draftModel = nil
         draftEffort = nil
         warning = nil
-        if activeID != nil { navigate(nil) }
-        else { Task { await open(nil) } }
+        if activeID != nil {
+            // 새 대화로 넘어가도 작성 중인 입력 유지
+            let (text, files) = (draft, attachments)
+            navigate(nil)
+            (draft, attachments) = (text, files)
+        } else { Task { await open(nil) } }
     }
 
     private func savedExecutable(_ id: String) -> String {
@@ -203,7 +207,7 @@ final class Workspace {
         if hadConversation { backStack.append(activeID); forwardStack = [] }
         activeID = nil
         directory = url.standardizedFileURL
-        UserDefaults.standard.set(directory.path, forKey: "workspaceDirectory")
+        if persistsSettings { UserDefaults.standard.set(directory.path, forKey: "workspaceDirectory") }
         if hadConversation { draft = ""; attachments = []; items = [] }
         refreshDirectory()
         Task { await open(nil) }
