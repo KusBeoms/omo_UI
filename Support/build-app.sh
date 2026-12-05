@@ -3,6 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+source Support/sdk.sh
 
 configuration="${OMO_BUILD_CONFIGURATION:-release}"
 swift build -c "$configuration" --jobs "${OMO_BUILD_JOBS:-4}"

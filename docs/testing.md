@@ -19,10 +19,10 @@ Swift Testing을 씁니다. Command Line Tools에는 XCTest가 없습니다.
 
 ## Command Line Tools 빌드
 
-CLT의 27.2 SDK에는 `SwiftUIMacros`가 없습니다. `test.sh`는 26.5 SDK를
-고릅니다. 앱 빌드는 직접 지정합니다.
+CLT의 27.2 SDK에는 `SwiftUIMacros`가 없습니다. `build-app.sh`와 `test.sh`는
+`Support/sdk.sh`로 26.5 SDK를 고릅니다. `swift build`를 직접 실행할 때는
+`SDKROOT`를 지정해야 합니다.
 
 ```bash
-SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
-    ./Support/build-app.sh
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift build
 ```
