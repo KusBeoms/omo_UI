@@ -5,6 +5,9 @@ let package = Package(
     name: "OmODesktop",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "OmODesktop", exclude: ["AGENTS.md"], resources: [.copy("Assets")])
+        .target(name: "AgentKit"),
+        .target(name: "OmoAdapter", dependencies: ["AgentKit"]),
+        .executableTarget(name: "OmODesktop", dependencies: ["AgentKit", "OmoAdapter"],
+                          exclude: ["AGENTS.md"], resources: [.copy("Assets")])
     ]
 )

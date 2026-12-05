@@ -1,12 +1,7 @@
+import AgentKit
 import Foundation
 
 typealias JSONObject = [String: Any]
-
-struct EngineError: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
-}
 
 enum EngineLocation {
     static func resolve(_ override: String) throws -> URL {
@@ -20,14 +15,6 @@ enum EngineLocation {
             throw EngineError("omo 실행 파일을 찾을 수 없습니다. 설정에서 경로를 확인하세요.")
         }
         return URL(fileURLWithPath: found)
-    }
-
-    static var environment: [String: String] {
-        var env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let extra = ["\(home)/.local/bin", "\(home)/.bun/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-        env["PATH"] = ([env["PATH"]].compactMap { $0 } + extra).joined(separator: ":")
-        return env
     }
 }
 
@@ -49,7 +36,7 @@ final class RPC {
         process.currentDirectoryURL = directory
         process.arguments = ["--mode", "rpc", "--permission-preset", permission]
             + (session.map { ["--session", $0.path] } ?? ["--no-session"])
-        process.environment = EngineLocation.environment
+        process.environment = LocalProcess.environment
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
@@ -139,30 +126,5 @@ final class RPC {
         let status = process.isRunning ? -1 : process.terminationStatus
         close()
         onExit?(status)
-    }
-}
-
-func runLocal(_ executable: URL, _ arguments: [String], directory: URL) async throws -> String {
-    try await withCheckedThrowingContinuation { continuation in
-        DispatchQueue.global(qos: .utility).async {
-            let process = Process()
-            let output = Pipe()
-            process.executableURL = executable
-            process.arguments = arguments
-            process.currentDirectoryURL = directory
-            process.environment = EngineLocation.environment
-            process.standardOutput = output
-            process.standardError = output
-            do {
-                try process.run()
-                let result = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                let text = String(decoding: result, as: UTF8.self).trimmingCharacters(in: .newlines)
-                if process.terminationStatus == 0 { continuation.resume(returning: text) }
-                else { continuation.resume(throwing: EngineError(text.isEmpty ? "명령이 종료되었습니다 (\(process.terminationStatus))." : text)) }
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
     }
 }

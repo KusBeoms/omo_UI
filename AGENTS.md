@@ -5,13 +5,15 @@
 **Branch:** master
 
 ## OVERVIEW
-SwiftUI macOS 14+ desktop app (OmO Desktop) that runs the installed `omo` CLI as a local JSONL RPC child process (`omo --mode rpc`). One SwiftPM executable target, no third-party dependencies, Korean UI strings.
+SwiftUI macOS 14+ desktop app (OmO Desktop) that runs the installed `omo` CLI as a local JSONL RPC child process (`omo --mode rpc`). Three SwiftPM targets (see docs/adapter.md), no third-party dependencies, Korean UI strings.
 
 ## STRUCTURE
 ```
 omo_UI/
-├── Package.swift           # single executableTarget "OmODesktop", Assets copied as resources
-├── Sources/OmODesktop/     # all app code (see AGENTS.md there)
+├── Package.swift           # AgentKit, OmoAdapter, executable OmODesktop
+├── Sources/AgentKit/       # engine-neutral models, events, protocols, runLocal
+├── Sources/OmoAdapter/     # omo process, JSONL framing, JSON decoding
+├── Sources/OmODesktop/     # UI and app state (see AGENTS.md there)
 │   └── Assets/             # 63 SVG icons + NotoSansKR.ttf + OFL license; loaded by name
 ├── Support/                # build-app.sh (packaging), MakeIcon.swift (icns helper), Info.plist
 ├── dist/                   # build output, gitignored
@@ -21,8 +23,9 @@ omo_UI/
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Engine process, JSONL framing, request timeouts | `Sources/OmODesktop/RPC.swift` | `RPC` is `@MainActor`; reader threads hop to main |
-| Chat/Code state, send, stop, dialogs, persistence | `Sources/OmODesktop/Workspace.swift` | `@Observable` god object; all RPC calls go through here |
+| Engine process, JSONL framing, request timeouts | `Sources/OmoAdapter/RPC.swift` | `RPC` is `@MainActor`; reader threads hop to main |
+| Chat/Code state, send, stop, dialogs, persistence | `Sources/OmODesktop/Workspace.swift` | `@Observable` god object; all engine calls go through `AgentSession` |
+| Engine requests and event decoding | `Sources/OmoAdapter/OmoSession.swift`, `OmoDecoder.swift` | |
 | Window, menus, keyboard shortcuts, UI zoom | `Sources/OmODesktop/App.swift` | Shortcuts live here, not in views |
 | Main layout, sidebar, panels | `Sources/OmODesktop/DesktopView.swift` | `DesktopPanel`, `SettingsPage` enums |
 | Composer, transcript, markdown, tool log | `Sources/OmODesktop/ConversationViews.swift` | |
@@ -37,16 +40,16 @@ Measured by grep over tracked Swift files (counts are regex name matches, not LS
 | Symbol | Type | Location | Refs | Role |
 |--------|------|----------|------|------|
 | Palette | enum (static colors) | Design.swift | 70 | Single color source for all views |
-| JSONObject | typealias | RPC.swift | 32 | `[String: Any]` for RPC payloads |
+| JSONObject | typealias | OmoAdapter/RPC.swift | 32 | `[String: Any]` for RPC payloads |
 | Glyph | struct | Design.swift | 31 | Renders a named SVG asset at half size |
 | Workspace | final class | Workspace.swift | 11 | App state and command entry point (line matches outside its own file: 8) |
-| RPC | final class | RPC.swift | 4 | Child-process JSONL channel to omo |
-| EngineLocation | enum | RPC.swift | 6 | Finds the `omo` binary and builds PATH |
+| RPC | final class | OmoAdapter/RPC.swift | 4 | Child-process JSONL channel to omo |
+| EngineLocation | enum | OmoAdapter/RPC.swift | 6 | Finds the `omo` binary and builds PATH |
 
 ## CONVENTIONS
 - Engine contract follows the Senpi RPC doc linked in README.md; request types are plain strings (`prompt`, `get_state`, `set_model`, `extension_ui_response`, ...).
 - Every RPC request has a timeout; defaults 25s, `prompt` 120s, `abort` 30s, `extension_ui_response` 8s.
-- Permission presets and their Korean labels are defined inline in `ConversationViews.swift`.
+- Permission presets and their Korean labels are defined in `OmoAdapter/OmoEngine.swift`.
 - Packaged app loads Assets from `Bundle.main`; outside the bundle, `Bundle.module` is used (Design.swift `DesignAsset.root`). Keep both paths working.
 
 ## ANTI-PATTERNS (THIS PROJECT)

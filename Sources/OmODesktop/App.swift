@@ -1,10 +1,11 @@
 import AppKit
+import OmoAdapter
 import SwiftUI
 
 @main
 struct OmODesktopApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var workspace = Workspace()
+    @State private var workspace = Workspace(adapter: OmoEngine())
     @AppStorage("sidebarVisible") private var sidebar = false
     @AppStorage("uiZoomPercent") private var zoomPercent = 100
 

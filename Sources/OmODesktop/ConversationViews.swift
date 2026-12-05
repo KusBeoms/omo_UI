@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -11,15 +12,6 @@ struct ComposerView: View {
     @State private var contentHeight: CGFloat = 17
 
     private var pickModel: Bool { openMenu == source }
-
-    private let permissions: [(id: String, name: String, detail: String)] = [
-        ("auto", "자동", "도구를 확인 없이 실행합니다"),
-        ("ask", "확인 후 실행", "도구를 실행하기 전에 매번 묻습니다"),
-        ("read-only", "읽기 전용", "파일을 수정하지 않습니다"),
-        ("workspace", "작업 폴더", "작업 폴더 안에서만 실행합니다"),
-        ("accept-edits", "편집 허용", "파일 편집은 허용하고 나머지는 확인합니다"),
-        ("full-access", "전체 접근", "제한 없이 실행합니다. 주의하세요"),
-    ]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -205,13 +197,13 @@ struct ComposerView: View {
 
     private var permissionMenu: some View {
         Button {
-            popUpMenu(permissions.map { preset in
+            popUpMenu(store.permissionPresets.map { preset in
                 MenuEntry(title: "\(preset.name) · \(preset.detail)", checked: store.permission == preset.id) {
                     Task { await store.selectPermission(preset.id) }
                 }
             })
         } label: {
-            Text(permissions.first { $0.id == store.permission }?.name ?? "자동")
+            Text(store.permissionPresets.first { $0.id == store.permission }?.name ?? "자동")
                 .font(.system(size: z(11))).lineLimit(1)
                 .padding(.horizontal, z(8.5))
                 .frame(height: z(22))
@@ -667,20 +659,20 @@ struct DialogCard: View {
             Text(dialog.title).korean(12)
             if !dialog.message.isEmpty { Text(dialog.message).korean(10).textSelection(.enabled) }
             HStack {
-                if dialog.method == "confirm" {
-                    Button("허용") { Task { await store.answer(dialog, confirmed: true) } }
-                    Button("거부") { Task { await store.answer(dialog, confirmed: false) } }
-                } else if dialog.method == "select" {
+                if dialog.kind == .confirm {
+                    Button("허용") { Task { await store.answer(dialog, with: .confirm(true)) } }
+                    Button("거부") { Task { await store.answer(dialog, with: .confirm(false)) } }
+                } else if dialog.kind == .select {
                     ForEach(dialog.options, id: \.self) { option in
-                        Button(option) { Task { await store.answer(dialog, with: option) } }
+                        Button(option) { Task { await store.answer(dialog, with: .value(option)) } }
                     }
-                    Button("취소") { Task { await store.answer(dialog) } }
+                    Button("취소") { Task { await store.answer(dialog, with: .cancel) } }
                 } else {
                     if dialog.secret { SecureField(dialog.placeholder, text: $answer) }
-                    else if dialog.method == "editor" { TextEditor(text: $answer).frame(minHeight: z(55)) }
+                    else if dialog.kind == .editor { TextEditor(text: $answer).frame(minHeight: z(55)) }
                     else { TextField(dialog.placeholder, text: $answer) }
-                    Button("확인") { Task { await store.answer(dialog, with: answer) } }.disabled(answer.isEmpty)
-                    Button("취소") { Task { await store.answer(dialog) } }
+                    Button("확인") { Task { await store.answer(dialog, with: .value(answer)) } }.disabled(answer.isEmpty)
+                    Button("취소") { Task { await store.answer(dialog, with: .cancel) } }
                 }
             }
             .controlSize(.small)

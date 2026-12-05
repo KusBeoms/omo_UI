@@ -1,3 +1,4 @@
+import AgentKit
 import SwiftUI
 
 /// Which composer opened the model menu; the side chat has its own composer.
@@ -20,14 +21,14 @@ struct ModelPicker: View {
 
     enum Submenu { case effort, more }
 
-    let models: [OmoModel]
-    let current: OmoModel?
+    let models: [AgentModel]
+    let current: AgentModel?
     let effort: String
     let busy: Bool
     /// The model button in the coordinate space of `bounds`.
     let button: CGRect
     let bounds: CGSize
-    let selectModel: (OmoModel) -> Void
+    let selectModel: (AgentModel) -> Void
     let selectEffort: (String) -> Void
     let openSettings: () -> Void
     @State var submenu: Submenu?
@@ -38,7 +39,7 @@ struct ModelPicker: View {
 
     private var favorites: [String] { favoriteList.split(separator: "\n").map(String.init) }
 
-    private func favoriteButton(_ model: OmoModel) -> some View {
+    private func favoriteButton(_ model: AgentModel) -> some View {
         let saved = favorites.contains(model.id)
         return Button(saved ? "즐겨찾기 해제" : "즐겨찾기 추가") {
             favoriteList = (saved ? favorites.filter { $0 != model.id } : favorites + [model.id]).joined(separator: "\n")
@@ -46,7 +47,7 @@ struct ModelPicker: View {
     }
 
     /// Favourites first (up to six), then the newest model of each family, topped up with the others.
-    private var featured: [OmoModel] {
+    private var featured: [AgentModel] {
         var result = Array(favorites.compactMap { id in models.first { $0.id == id } }.prefix(6))
         for (family, _) in Self.families where result.count < 4 {
             let newest = models.filter { $0.name.localizedCaseInsensitiveContains(family) }
@@ -63,7 +64,7 @@ struct ModelPicker: View {
         return result
     }
 
-    private func subtitle(_ model: OmoModel) -> String {
+    private func subtitle(_ model: AgentModel) -> String {
         guard let description = Self.families.first(where: { model.name.localizedCaseInsensitiveContains($0.0) })?.1 else { return model.provider }
         return "\(model.provider) · \(description)"
     }
@@ -98,7 +99,7 @@ struct ModelPicker: View {
         .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
     }
 
-    private func main(_ shown: [OmoModel]) -> some View {
+    private func main(_ shown: [AgentModel]) -> some View {
         VStack(spacing: 0) {
             ForEach(shown) { model in
                 Button { selectModel(model) } label: {
@@ -219,7 +220,7 @@ struct ModelPicker: View {
         CGSize(width: z(280), height: z(min(208, 10 + CGFloat(max(1, count)) * 22) + (searchable ? 28 : 0)))
     }
 
-    private func moreMenu(_ others: [OmoModel]) -> some View {
+    private func moreMenu(_ others: [AgentModel]) -> some View {
         let matches = others.filter {
             filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.provider.localizedCaseInsensitiveContains(filter)
         }

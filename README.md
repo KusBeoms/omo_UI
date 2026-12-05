@@ -19,4 +19,6 @@ macOS 14 이상과 Swift 5.10 이상이 필요합니다. 빌드된 `dist/OmO.app
 - **⌘B** 사이드바 열기/닫기, **⌘=** / **⌘-** 전체 UI 확대/축소(80~140%, 다음 실행에도 유지), **⌘0** 원본 크기.
 - **⌘K** 검색, **⌘R** 대화 이름 바꾸기, **⌘O** 폴더 선택, **⌘,** 모델 연결 설정. 입력 중 **Return**으로 전송하고 **Shift+Return**으로 줄을 바꿉니다.
 
+앱 내부의 UI와 어댑터 구조는 [docs/adapter.md](docs/adapter.md)에 있습니다.
+
 엔진 계약은 [Senpi RPC 문서](https://github.com/code-yeongyu/senpi/blob/main/packages/coding-agent/docs/rpc.md)를 따릅니다. 로컬 확인에 사용한 엔진은 omo 5.1.92입니다.

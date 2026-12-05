@@ -1,33 +1,7 @@
+import AgentKit
 import AppKit
 import Observation
 import UniformTypeIdentifiers
-
-struct OmoModel: Identifiable, Equatable {
-    let modelID: String
-    let provider: String
-    let name: String
-    let supportsImages: Bool
-    let localEndpoint: String?
-    let levels: [String]
-
-    var id: String { "\(provider)/\(modelID)" }
-
-    init?(_ object: JSONObject?) {
-        guard let object, let modelID = object["id"] as? String, let provider = object["provider"] as? String else { return nil }
-        self.modelID = modelID
-        self.provider = provider
-        let url = (object["baseUrl"] as? String).flatMap(URL.init(string:))
-        if let url, let host = url.host, ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) {
-            self.localEndpoint = url.port.map { "\(host):\($0)" } ?? host
-        } else {
-            self.localEndpoint = nil
-        }
-        self.name = object["name"] as? String ?? modelID
-        self.supportsImages = (object["input"] as? [String])?.contains("image") == true
-        self.levels = object["supportedThinkingLevels"] as? [String]
-            ?? ((object["reasoning"] as? Bool == true) ? ["off", "minimal", "low", "medium", "high"] : ["off"])
-    }
-}
 
 enum WorkspaceMode: String, Codable { case chat, code }
 
@@ -37,39 +11,6 @@ struct Conversation: Identifiable, Codable, Equatable {
     let directory: URL
     let mode: WorkspaceMode
     var updated: Date
-}
-
-struct ToolActivity: Equatable {
-    let id: String
-    var name: String
-    var input: String
-    var output = ""
-    var done = false
-    var failed = false
-}
-
-struct TranscriptItem: Identifiable, Equatable {
-    enum Kind: Equatable { case user, assistant, tool(ToolActivity), notice }
-    let id = UUID()
-    var kind: Kind
-    var text = ""
-}
-
-struct EngineDialog: Identifiable {
-    let id: String
-    let method: String
-    let title: String
-    let message: String
-    let options: [String]
-    let prefill: String
-    let placeholder: String
-    let secret: Bool
-}
-
-struct ContextUsage: Equatable {
-    let tokens: Int
-    let window: Int
-    let percent: Double
 }
 
 struct Change: Identifiable {
@@ -87,11 +28,11 @@ final class Workspace {
     var items: [TranscriptItem] = []
     var draft = ""
     var attachments: [URL] = []
-    var models: [OmoModel] = []
-    var currentModel: OmoModel?
+    var models: [AgentModel] = []
+    var currentModel: AgentModel?
     var providerAnswered: Bool?
     var effort = "off"
-    var permission = "auto"
+    var permission: String
     var connected = false
     var opening = false
     var busy = false
@@ -116,15 +57,18 @@ final class Workspace {
     private(set) var backStack: [UUID?] = []
     private(set) var forwardStack: [UUID?] = []
 
+    private let adapter: any AgentAdapter
     private let storage: URL
-    private var rpc: RPC?
+    private var session: (any AgentSession)?
     private var streamingID: UUID?
     private var directoryQuery: Task<Void, Never>?
     private var diffQuery: Task<Void, Never>?
-    private var draftModel: OmoModel?
+    private var draftModel: AgentModel?
     private var draftEffort: String?
 
-    init(storage: URL? = nil) {
+    init(adapter: any AgentAdapter, storage: URL? = nil) {
+        self.adapter = adapter
+        permission = adapter.defaultPermission
         self.storage = storage ?? URL.applicationSupportDirectory.appending(path: "OmO Desktop", directoryHint: .isDirectory)
         let defaultDirectory = self.storage.appending(path: "Workspace", directoryHint: .isDirectory)
         let saved = UserDefaults.standard.string(forKey: "workspaceDirectory").map { URL(fileURLWithPath: $0) }
@@ -147,7 +91,10 @@ final class Workspace {
     var activities: [ToolActivity] { items.compactMap { if case .tool(let activity) = $0.kind { activity } else { nil } } }
     var canSend: Bool { connected && !busy && !opening && !sending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) }
     var canNavigate: Bool { !busy && !opening && !stopping && !sending }
-    var executablePath: String { (try? EngineLocation.resolve(binaryOverride).path) ?? "연결되지 않음" }
+    var executablePath: String { resolvedPath(binaryOverride) ?? "연결되지 않음" }
+    var permissionPresets: [PermissionPreset] { adapter.permissionPresets }
+    var engineConfigDirectory: URL { adapter.configDirectory }
+    func resolvedPath(_ override: String) -> String? { try? adapter.resolveExecutable(override).path }
     var hasChosenDirectory: Bool { directory != storage.appending(path: "Workspace", directoryHint: .isDirectory) }
 
     static func isDirectory(_ url: URL) -> Bool {
@@ -156,7 +103,7 @@ final class Workspace {
     }
 
     func start() async {
-        guard rpc == nil, !opening else { return }
+        guard session == nil, !opening else { return }
         refreshDirectory()
         await open(active)
     }
@@ -175,8 +122,8 @@ final class Workspace {
     }
 
     func close() {
-        rpc?.close()
-        rpc = nil
+        session?.close()
+        session = nil
         connected = false
     }
 
@@ -270,29 +217,28 @@ final class Workspace {
         saveIndex()
     }
 
-    func selectModel(_ model: OmoModel) async {
-        guard let rpc, connected, !busy else { return }
+    func selectModel(_ model: AgentModel) async {
+        guard let session, connected, !busy else { return }
         do {
-            _ = try await rpc.request("set_model", ["provider": model.provider, "modelId": model.modelID, "scope": "session"])
-            try await syncState(rpc)
+            try await session.setModel(model)
+            try await syncState(session)
             if activeID == nil { draftModel = currentModel; draftEffort = effort }
         } catch { warning = error.localizedDescription }
     }
 
     func selectEffort(_ level: String) async {
-        guard let rpc, connected, !busy else { return }
+        guard let session, connected, !busy else { return }
         do {
-            _ = try await rpc.request("set_thinking_level", ["level": level])
-            try await syncState(rpc)
+            try await session.setEffort(level)
+            try await syncState(session)
             if activeID == nil { draftEffort = effort }
         } catch { warning = error.localizedDescription }
     }
 
     func selectPermission(_ preset: String) async {
-        guard let rpc, connected, !busy else { return }
+        guard let session, connected, !busy else { return }
         do {
-            let result = try await rpc.request("set_permission_preset", ["permissionPreset": preset])
-            permission = result["permissionPreset"] as? String ?? preset
+            permission = try await session.setPermission(preset)
         } catch { warning = error.localizedDescription }
     }
 
@@ -307,8 +253,8 @@ final class Workspace {
         let requestedEffort = effort
         let sessionPermission = permission
         warning = nil
-        let command: JSONObject
-        do { command = try makePrompt(text, files: files) }
+        let prompt: AgentPrompt
+        do { prompt = try makePrompt(text, files: files) }
         catch { warning = error.localizedDescription; return }
 
         if activeID == nil {
@@ -320,28 +266,24 @@ final class Workspace {
             activeID = conversation.id
             saveIndex()
             await open(conversation, permission: sessionPermission, loadHistory: false)
-            guard connected, let rpc else { return }
+            guard connected, let session else { return }
             do {
                 if let selected, selected.id != currentModel?.id {
-                    _ = try await rpc.request("set_model", ["provider": selected.provider, "modelId": selected.modelID, "scope": "session"])
+                    try await session.setModel(selected)
                 }
                 if requestedEffort != effort {
-                    _ = try await rpc.request("set_thinking_level", ["level": requestedEffort])
+                    try await session.setEffort(requestedEffort)
                 }
-                try await syncState(rpc)
+                try await syncState(session)
             } catch { warning = error.localizedDescription; return }
         }
 
-        guard let rpc else { return }
+        guard let session else { return }
         busy = true
         draft = ""
         attachments = []
         do {
-            let response = try await rpc.request("prompt", command, timeout: .seconds(120))
-            if response["disposition"] as? String == "handled",
-               let state = try? await rpc.request("get_state") {
-                busy = state["isStreaming"] as? Bool ?? false
-            }
+            if let stillBusy = try await session.send(prompt) { busy = stillBusy }
             if let index = conversations.firstIndex(where: { $0.id == activeID }) {
                 conversations[index].updated = Date()
                 saveIndex()
@@ -357,11 +299,10 @@ final class Workspace {
     }
 
     func stop() async {
-        guard let rpc, busy, !stopping else { return }
+        guard let session, busy, !stopping else { return }
         stopping = true
         do {
-            let status = try await rpc.request("abort", ["awaitIdle": true, "clearQueue": true], timeout: .seconds(30))
-            if status["idle"] as? Bool == true {
+            if try await session.abort() {
                 busy = false
                 stopping = false
                 dialogs = []
@@ -372,16 +313,10 @@ final class Workspace {
         }
     }
 
-    func answer(_ dialog: EngineDialog, with value: String? = nil, confirmed: Bool? = nil) async {
-        guard let rpc else { return }
-        var payload: JSONObject = ["uiRequestId": dialog.id]
-        if let confirmed { payload["confirmed"] = confirmed }
-        else if let value {
-            if dialog.method == "question" { payload["answers"] = [:] as JSONObject; payload["comment"] = value }
-            else { payload["value"] = value; if dialog.secret { payload["secret"] = true } }
-        } else { payload["cancelled"] = true }
+    func answer(_ dialog: EngineDialog, with answer: DialogAnswer) async {
+        guard let session else { return }
         do {
-            _ = try await rpc.request("extension_ui_response", payload, timeout: .seconds(8))
+            try await session.answer(dialog, with: answer)
             dialogs.removeAll { $0.id == dialog.id }
         } catch { warning = error.localizedDescription }
     }
@@ -481,14 +416,15 @@ final class Workspace {
         diagnostics = []
         streamingID = nil
         do {
-            let exe = try EngineLocation.resolve(binaryOverride)
+            let executable = try adapter.resolveExecutable(binaryOverride)
             let workingDirectory = conversation?.directory ?? directory
             guard Self.isDirectory(workingDirectory) else {
                 throw EngineError("작업 폴더를 열 수 없습니다. \(workingDirectory.path)")
             }
-            let session = conversation.map { storage.appending(path: "Sessions/\($0.id.uuidString).jsonl") }
-            let pipe = try RPC(executable: exe, directory: workingDirectory, session: session, permission: permission ?? self.permission)
-            rpc = pipe
+            let sessionFile = conversation.map { storage.appending(path: "Sessions/\($0.id.uuidString).jsonl") }
+            let pipe = try adapter.connect(SessionOptions(executable: executable, directory: workingDirectory,
+                                                          sessionFile: sessionFile, permission: permission ?? self.permission))
+            session = pipe
             pipe.onEvent = { [weak self] event in self?.handle(event) }
             pipe.onDiagnostic = { [weak self] message in
                 guard let self else { return }
@@ -503,20 +439,19 @@ final class Workspace {
                 self.dialogs = []
                 self.warning = "OmO 연결이 종료되었습니다 (\(status))."
             }
-            async let available = pipe.request("get_available_models")
-            async let info = runLocal(exe, ["--version"], directory: workingDirectory)
+            async let available = pipe.models()
+            async let info = pipe.version()
             try await syncState(pipe)
-            models = (try await available)["models"].flatMap { $0 as? [JSONObject] }?.compactMap { OmoModel($0) } ?? []
+            models = try await available
             if let conversation, loadHistory {
-                let history = try await pipe.request("get_messages")
-                items = restore(history["messages"] as? [JSONObject] ?? [])
+                items = try await pipe.history()
                 activeID = conversation.id
             } else if conversation == nil, let draftModel, models.contains(where: { $0.id == draftModel.id }) {
-                _ = try await pipe.request("set_model", ["provider": draftModel.provider, "modelId": draftModel.modelID, "scope": "session"])
-                if let draftEffort { _ = try await pipe.request("set_thinking_level", ["level": draftEffort]) }
+                try await pipe.setModel(draftModel)
+                if let draftEffort { try await pipe.setEffort(draftEffort) }
                 try await syncState(pipe)
             }
-            version = (try? await info) ?? "OmO Native"
+            version = (try? await info) ?? adapter.fallbackVersion
             connected = true
             await refreshContextUsage()
             if currentModel == nil { warning = "OmO에서 사용할 모델을 찾지 못했습니다. 모델 연결을 확인하세요." }
@@ -527,176 +462,97 @@ final class Workspace {
     }
 
     func refreshContextUsage() async {
-        guard let pipe = rpc else { return }
-        let stats = try? await pipe.request("get_session_stats")
-        guard pipe === rpc else { return }
-        let usage = stats?["contextUsage"] as? JSONObject
-        if let tokens = (usage?["tokens"] as? NSNumber)?.intValue, tokens > 0,
-           let window = (usage?["contextWindow"] as? NSNumber)?.intValue, window > 0 {
-            let percent = (usage?["percent"] as? NSNumber)?.doubleValue ?? Double(tokens) / Double(window) * 100
-            contextUsage = ContextUsage(tokens: tokens, window: window, percent: percent)
-        } else {
-            contextUsage = nil
-        }
+        guard let pipe = session else { return }
+        let usage = await pipe.contextUsage()
+        guard pipe === session else { return }
+        contextUsage = usage
     }
 
-    private func syncState(_ pipe: RPC) async throws {
-        let state = try await pipe.request("get_state")
-        currentModel = OmoModel(state["model"] as? JSONObject)
-        effort = state["thinkingLevel"] as? String ?? "off"
-        permission = state["permissionPreset"] as? String ?? permission
+    private func syncState(_ session: any AgentSession) async throws {
+        let state = try await session.state()
+        currentModel = state.model
+        effort = state.effort
+        permission = state.permission ?? permission
     }
 
-    private func handle(_ event: JSONObject) {
-        switch event["type"] as? String {
-        case "agent_start":
+    private func handle(_ event: AgentEvent) {
+        switch event {
+        case .turnStarted:
             busy = true
-        case "agent_end":
-            if event["willRetry"] as? Bool == true { warning = nil }
-        case "agent_idle", "agent_settled":
+        case .retrying:
+            warning = nil
+        case .idle:
             busy = false
             stopping = false
             dialogs = []
             streamingID = nil
             refreshDirectory()
             Task { await refreshContextUsage() }
-        case "model_changed":
-            if let model = OmoModel(event["model"] as? JSONObject) {
+        case .modelChanged(let model, let level):
+            if let model {
                 if currentModel?.id != model.id { providerAnswered = nil }
                 currentModel = model
             }
-            if let level = event["thinkingLevel"] as? String { effort = level }
-        case "thinking_level_changed":
-            if let level = event["level"] as? String { effort = level }
-        case "message_start":
+            if let level { effort = level }
+        case .effortChanged(let level):
+            effort = level
+        case .assistantStarted:
             // Each assistant message can contain text before a separate tool call.
-            if (event["message"] as? JSONObject)?["role"] as? String == "assistant" { streamingID = nil }
-        case "message_update":
-            guard let delta = event["assistantMessageEvent"] as? JSONObject,
-                  delta["type"] as? String == "text_delta", let text = delta["delta"] as? String else { return }
+            streamingID = nil
+        case .textDelta(let text):
             if let index = items.firstIndex(where: { $0.id == streamingID }) { items[index].text += text }
             else {
                 let item = TranscriptItem(kind: .assistant, text: text)
                 items.append(item)
                 streamingID = item.id
             }
-        case "message_end":
-            guard let message = event["message"] as? JSONObject else { return }
-            let body = Self.content(message["content"])
-            switch message["role"] as? String {
-            case "user":
-                items.append(TranscriptItem(kind: .user, text: body))
-            case "assistant":
-                if let index = items.firstIndex(where: { $0.id == streamingID }) {
-                    if !body.isEmpty { items[index].text = body }
-                } else if !body.isEmpty { items.append(TranscriptItem(kind: .assistant, text: body)) }
-                if let error = message["errorMessage"] as? String, message["stopReason"] as? String != "aborted" {
-                    providerAnswered = false
-                    diagnostics.append(String(error.prefix(4000)))
-                    let category = (message["providerDiagnostic"] as? JSONObject)?["category"] as? String
-                    if let endpoint = currentModel?.localEndpoint, category == "network" || error == "Connection error." {
-                        warning = "모델 제공자 \(endpoint)에 연결할 수 없습니다."
-                    } else { warning = error }
-                } else if !body.isEmpty {
-                    providerAnswered = true
-                    warning = nil
-                }
-                streamingID = nil
-            default: break
-            }
-        case "tool_execution_start", "tool_execution_update", "tool_execution_end":
-            handleTool(event)
-        case "extension_ui_request":
-            recordDialog(event)
-        case "question_resolved", "ui_request_settled":
-            if let id = (event["uiRequestId"] ?? event["id"]) as? String { dialogs.removeAll { $0.id == id } }
-        default: break
+        case .userMessage(let body):
+            items.append(TranscriptItem(kind: .user, text: body))
+        case .assistantMessage(let body, let failure):
+            finishAssistant(body, failure: failure)
+        case .tool(let update):
+            apply(update)
+        case .dialog(let dialog):
+            dialogs.append(dialog)
+        case .dialogResolved(let id):
+            dialogs.removeAll { $0.id == id }
+        case .errorNotice(let message):
+            diagnostics.append(String(message.prefix(4000)))
         }
     }
 
-    private func handleTool(_ event: JSONObject) {
-        guard let id = event["toolCallId"] as? String else { return }
-        var activity = activities.first { $0.id == id }
-            ?? ToolActivity(id: id, name: event["toolName"] as? String ?? "도구", input: Self.toolInput(event["args"]))
-        if let partial = (event["result"] ?? event["partialResult"]) as? JSONObject {
-            activity.output = Self.content(partial["content"])
+    private func finishAssistant(_ body: String, failure: AgentFailure?) {
+        if let index = items.firstIndex(where: { $0.id == streamingID }) {
+            if !body.isEmpty { items[index].text = body }
+        } else if !body.isEmpty { items.append(TranscriptItem(kind: .assistant, text: body)) }
+        if let failure {
+            providerAnswered = false
+            diagnostics.append(String(failure.message.prefix(4000)))
+            if let endpoint = currentModel?.localEndpoint, failure.isNetwork {
+                warning = "모델 제공자 \(endpoint)에 연결할 수 없습니다."
+            } else { warning = failure.message }
+        } else if !body.isEmpty {
+            providerAnswered = true
+            warning = nil
         }
-        if event["type"] as? String == "tool_execution_end" {
+        streamingID = nil
+    }
+
+    private func apply(_ update: ToolUpdate) {
+        var activity = activities.first { $0.id == update.id }
+            ?? ToolActivity(id: update.id, name: update.name, input: update.input)
+        if let output = update.output { activity.output = output }
+        if update.finished {
             activity.done = true
-            activity.failed = event["isError"] as? Bool ?? false
+            activity.failed = update.failed
         }
-        if let index = items.firstIndex(where: { if case .tool(let tool) = $0.kind { tool.id == id } else { false } }) {
+        if let index = items.firstIndex(where: { if case .tool(let tool) = $0.kind { tool.id == update.id } else { false } }) {
             items[index].kind = .tool(activity)
         } else { items.append(TranscriptItem(kind: .tool(activity))) }
     }
 
-    private func recordDialog(_ event: JSONObject) {
-        guard let method = event["method"] as? String else { return }
-        if method == "notify", event["notifyType"] as? String == "error",
-           let message = event["message"] as? String {
-            diagnostics.append(String(message.prefix(4000)))
-        }
-        guard ["select", "confirm", "input", "editor", "question"].contains(method),
-              let id = event["id"] as? String else { return }
-        let title = event["title"] as? String ?? "OmO"
-        let questions = (event["questions"] as? [JSONObject] ?? []).compactMap { question -> String? in
-            guard let text = question["question"] as? String else { return nil }
-            let options = (question["options"] as? [JSONObject] ?? []).compactMap { $0["label"] as? String }
-            return options.isEmpty ? text : text + "\n" + options.joined(separator: " · ")
-        }
-        let message = ([event["message"] as? String ?? event["prompt"] as? String].compactMap { $0 } + questions)
-            .joined(separator: "\n\n")
-        dialogs.append(EngineDialog(id: id, method: method, title: title, message: message,
-                                    options: event["options"] as? [String] ?? [],
-                                    prefill: event["prefill"] as? String ?? "",
-                                    placeholder: event["placeholder"] as? String ?? "응답",
-                                    secret: event["secret"] as? Bool ?? false))
-    }
-
-    private func restore(_ messages: [JSONObject]) -> [TranscriptItem] {
-        var history: [TranscriptItem] = []
-        for message in messages {
-            let text = Self.content(message["content"])
-            switch message["role"] as? String {
-            case "user": history.append(TranscriptItem(kind: .user, text: text))
-            case "assistant":
-                if !text.isEmpty { history.append(TranscriptItem(kind: .assistant, text: text)) }
-                for call in (message["content"] as? [JSONObject] ?? []) where call["type"] as? String == "toolCall" {
-                    guard let id = call["id"] as? String else { continue }
-                    let activity = ToolActivity(id: id, name: call["name"] as? String ?? "도구", input: Self.toolInput(call["arguments"]), done: true)
-                    history.append(TranscriptItem(kind: .tool(activity)))
-                }
-            case "toolResult":
-                guard let id = message["toolCallId"] as? String,
-                      let index = history.lastIndex(where: { if case .tool(let tool) = $0.kind { tool.id == id } else { false } }),
-                      case .tool(var activity) = history[index].kind else { continue }
-                activity.output = text
-                activity.failed = message["isError"] as? Bool ?? false
-                history[index].kind = .tool(activity)
-            default: break
-            }
-        }
-        return history
-    }
-
-    private static func content(_ value: Any?) -> String {
-        if let text = value as? String { return text }
-        return (value as? [JSONObject] ?? []).compactMap {
-            $0["type"] as? String == "text" ? $0["text"] as? String : nil
-        }.joined(separator: "\n\n")
-    }
-
-    private static func toolInput(_ value: Any?) -> String {
-        guard let value = value as? JSONObject else { return "" }
-        if let command = value["command"] as? String { return command }
-        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]) {
-            return String(decoding: data, as: UTF8.self)
-        }
-        return ""
-    }
-
-    private func makePrompt(_ text: String, files: [URL]) throws -> JSONObject {
-        var images: [JSONObject] = []
+    private func makePrompt(_ text: String, files: [URL]) throws -> AgentPrompt {
+        var images: [PromptImage] = []
         var blocks: [String] = []
         var total = 0
         for file in files {
@@ -707,7 +563,7 @@ final class Workspace {
                 guard currentModel?.supportsImages == true else { throw EngineError("현재 모델은 이미지 첨부를 지원하지 않습니다.") }
                 total += length
                 guard total <= 12 * 1024 * 1024 else { throw EngineError("이미지 첨부는 전체 12 MB까지 지원합니다.") }
-                images.append(["type": "image", "data": try Data(contentsOf: file).base64EncodedString(), "mimeType": mime])
+                images.append(PromptImage(data: try Data(contentsOf: file), mimeType: mime))
             } else {
                 guard length <= 256 * 1024,
                       let body = try? String(contentsOf: file, encoding: .utf8) else {
@@ -719,9 +575,7 @@ final class Workspace {
         let parts = ([text] + blocks).filter { !$0.isEmpty }
         let content = parts.joined(separator: "\n\n")
         guard content.utf16.count <= 1_000_000 else { throw EngineError("메시지와 텍스트 첨부의 총 길이가 너무 깁니다.") }
-        var result: JSONObject = ["message": parts.isEmpty ? "첨부한 이미지를 확인해줘." : content]
-        if !images.isEmpty { result["images"] = images }
-        return result
+        return AgentPrompt(message: parts.isEmpty ? "첨부한 이미지를 확인해줘." : content, images: images)
     }
 
     private func saveIndex() {

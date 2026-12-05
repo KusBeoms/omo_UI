@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 import WebKit
@@ -341,7 +342,7 @@ struct SettingsView: View {
                         .disabled(!store.canNavigate)
                 }
                 .korean(10)
-                if let path = try? EngineLocation.resolve(store.binaryOverride).path {
+                if let path = store.resolvedPath(store.binaryOverride) {
                     Text("확인됨 · " + path).korean(9).foregroundStyle(Palette.secondary).textSelection(.enabled).help(path)
                 } else {
                     Text("실행 파일을 찾을 수 없습니다. 경로를 입력하거나 찾기…로 선택한 뒤 연결을 누르세요.")
@@ -396,7 +397,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: z(10)) {
                 settingRow("OmO 플러그인", value: "로컬 omo 설정에서 관리합니다.")
                 Button("설정 폴더 열기") {
-                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appending(path: ".omo")])
+                    NSWorkspace.shared.activateFileViewerSelecting([store.engineConfigDirectory])
                 }
             }
         case .code:
