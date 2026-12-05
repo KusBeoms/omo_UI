@@ -8,12 +8,12 @@ Swift Testing을 씁니다. Command Line Tools에는 XCTest가 없습니다.
 
 | 타깃 | 대상 |
 |------|------|
-| AdapterTests | JSON 해석, omo와 pi의 실행 옵션과 요청 |
+| AdapterTests | JSON 해석, 하네스별 실행 옵션과 요청 |
 | AppTests | `Workspace`의 엔진 전환, 대화 저장, 전송, 첨부 |
 
 - AdapterTests는 임시 폴더에 만든 python3 가짜 엔진을 실행합니다.
 - AppTests는 가짜 `AgentAdapter`를 씁니다.
-- 설치된 omo, pi와 모델 호출은 필요 없습니다.
+- 설치된 하네스와 모델 호출은 필요 없습니다.
 - `Workspace(storage:)`에 폴더를 주면 `UserDefaults`에 설정을 쓰지 않습니다.
 - 화면 모양은 테스트하지 않습니다.
 

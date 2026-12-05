@@ -11,10 +11,7 @@ final class PiSession: JSONLSession {
 
     init(_ options: SessionOptions) throws {
         self.options = options
-        // pi는 env node 스크립트: 같은 폴더의 node 우선
-        var environment = LocalProcess.environment
-        environment["PATH"] = options.executable.deletingLastPathComponent().path + ":" + (environment["PATH"] ?? "")
-        self.environment = environment
+        environment = ExecutableLocator.environment(for: options.executable)
         let session = options.session.map { ["--session", $0.file.path] } ?? ["--no-session"]
         rpc = try RPC(engineName: engineName, executable: options.executable, directory: options.directory,
                       arguments: ["--mode", "rpc"] + session, environment: environment)

@@ -15,6 +15,7 @@ omo_UI/
 ├── Sources/JSONLAgent/     # JSONL framing, JSON decoding, executable lookup
 ├── Sources/OmoAdapter/     # omo arguments and omo-only requests
 ├── Sources/PiAdapter/      # pi arguments and pi-only requests
+├── Sources/*Adapter/       # opencode, codex, claude (see docs/adapter.md)
 ├── Sources/OmODesktop/     # UI and app state (see AGENTS.md there)
 │   └── Assets/             # 63 SVG icons + NotoSansKR.ttf + OFL license; loaded by name
 ├── Support/                # build-app.sh (packaging), MakeIcon.swift (icns helper), Info.plist

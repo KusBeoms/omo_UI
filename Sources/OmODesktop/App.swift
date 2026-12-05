@@ -1,12 +1,15 @@
 import AppKit
+import ClaudeAdapter
+import CodexAdapter
 import OmoAdapter
+import OpencodeAdapter
 import PiAdapter
 import SwiftUI
 
 @main
 struct OmODesktopApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var workspace = Workspace(adapters: [OmoEngine(), PiEngine()])
+    @State private var workspace = Workspace(adapters: [OmoEngine(), PiEngine(), OpencodeEngine(), CodexEngine(), ClaudeEngine()])
     @AppStorage("sidebarVisible") private var sidebar = false
     @AppStorage("uiZoomPercent") private var zoomPercent = 100
 

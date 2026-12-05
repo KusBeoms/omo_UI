@@ -141,11 +141,12 @@ public protocol AgentAdapter {
 
     func resolveExecutable(_ override: String) throws -> URL
     func connect(_ options: SessionOptions) throws -> any AgentSession
-    func deleteSession(_ session: SessionRequest)
+    // executableOverride는 설정의 실행 파일 경로
+    func deleteSession(_ session: SessionRequest, executableOverride: String)
 }
 
 extension AgentAdapter {
-    public func deleteSession(_ session: SessionRequest) {
+    public func deleteSession(_ session: SessionRequest, executableOverride: String) {
         try? FileManager.default.removeItem(at: session.file)
     }
 }

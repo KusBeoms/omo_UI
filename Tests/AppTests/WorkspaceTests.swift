@@ -62,7 +62,7 @@ import Testing
         sessions.append(session)
         return session
     }
-    func deleteSession(_ session: SessionRequest) { deleted.append(session.key) }
+    func deleteSession(_ session: SessionRequest, executableOverride: String) { deleted.append(session.key) }
 }
 
 @MainActor private struct Fixture {

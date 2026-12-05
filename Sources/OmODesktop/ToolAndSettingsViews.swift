@@ -421,7 +421,7 @@ struct SettingsView: View {
             HStack(spacing: z(2)) {
                 ForEach(store.adapters.map { (id: $0.id, name: $0.name) }, id: \.id) { engine in
                     Button { store.selectEngine(engine.id) } label: {
-                        Text(engine.name).korean(10.5).frame(minWidth: z(48)).frame(height: z(20))
+                        Text(engine.name).korean(10.5).fixedSize().padding(.horizontal, z(11)).frame(height: z(20))
                     }
                     .buttonStyle(HoverButton(selected: engine.id == store.preferredEngineID, radius: 5))
                     .accessibilityAddTraits(engine.id == store.preferredEngineID ? .isSelected : [])

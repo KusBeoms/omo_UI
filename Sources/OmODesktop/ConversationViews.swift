@@ -235,7 +235,7 @@ struct ComposerView: View {
                 }
             })
         } label: {
-            Text(store.permissionPresets.first { $0.id == store.permission }?.name ?? "자동")
+            Text(store.permissionPresets.first { $0.id == store.permission }?.name ?? "권한")
                 .font(.system(size: z(11))).lineLimit(1)
                 .padding(.horizontal, z(8.5))
                 .frame(height: z(22))

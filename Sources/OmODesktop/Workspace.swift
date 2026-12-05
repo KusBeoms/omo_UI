@@ -424,7 +424,8 @@ final class Workspace {
         backStack.removeAll { $0 == id }
         forwardStack.removeAll { $0 == id }
         conversations.removeAll { $0.id == id }
-        adapters.first { $0.id == conversation.engine ?? "omo" }?.deleteSession(sessionRequest(conversation))
+        let owner = conversation.engine ?? "omo"
+        adapters.first { $0.id == owner }?.deleteSession(sessionRequest(conversation), executableOverride: savedExecutable(owner))
         saveIndex()
     }
 
